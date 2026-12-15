@@ -13,12 +13,14 @@ command -v curl >/dev/null 2>&1 || { echo "curl is required" >&2; exit 1; }
 command -v sha256sum >/dev/null 2>&1 || { echo "sha256sum is required" >&2; exit 1; }
 
 SOURCE=""
+SOURCE_URL=""
 EXPECTED_SHA256=""
 SNAPSHOT_DATE=""
 
 echo "Trying current Geofabrik Kazakhstan extract..."
 if curl --fail --location --retry 2 --connect-timeout 15 --output "$TMP_PBF" "${GEOfABRIK_BASE}/kazakhstan-latest.osm.pbf"; then
   SOURCE="Geofabrik current public extract"
+  SOURCE_URL="${GEOfABRIK_BASE}/kazakhstan-latest.osm.pbf"
 else
   rm -f "$TMP_PBF"
   echo "Geofabrik unavailable; using the pinned public OSM snapshot mirror..."
@@ -36,6 +38,7 @@ PY
 )
   curl --fail --location --retry 3 --connect-timeout 30 --output "$TMP_PBF" "${HF_BASE}/kazakhstan-latest.osm.pbf"
   SOURCE="Hugging Face mirror of unchanged Geofabrik extract"
+  SOURCE_URL="${HF_BASE}/kazakhstan-latest.osm.pbf"
 fi
 
 ACTUAL_SHA256="$(sha256sum "$TMP_PBF" | awk '{print $1}')"
@@ -53,7 +56,7 @@ FETCHED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
 
 cat > "${DATA_DIR}/manifest.txt" <<EOF
 source=$SOURCE
-source_url=${HF_BASE}/kazakhstan-latest.osm.pbf
+source_url=$SOURCE_URL
 fetched_at_utc=$FETCHED_AT
 osm_snapshot_timestamp=$SNAPSHOT_DATE
 file=kazakhstan-latest.osm.pbf
