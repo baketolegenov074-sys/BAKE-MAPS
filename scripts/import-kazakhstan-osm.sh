@@ -53,6 +53,9 @@ if [[ "${SCHEMA_EXISTS}" != "t" ]]; then
   exit 1
 fi
 
+psql "host=${DB_HOST} port=${DB_PORT} dbname=${POSTGRES_DB} user=${POSTGRES_USER}" \
+  -v ON_ERROR_STOP=1 -f "${ROOT_DIR}/infra/init/002-create-import-metadata.sql"
+
 echo "Starting full Kazakhstan OSM import."
 echo "Source SHA-256: ${PBF_SHA256}"
 echo "osm2pgsql: ${ACTUAL_VERSION}"
