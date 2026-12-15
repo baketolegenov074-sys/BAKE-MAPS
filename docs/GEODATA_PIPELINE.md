@@ -51,11 +51,11 @@ Original OSM tags are retained as JSONB, along with OSM object type/ID, name and
 The runner is `scripts/import-kazakhstan-osm.sh`. It:
 1. Requires the downloaded PBF and manifest.
 2. verifies the local SHA-256 against the manifest.
-3. requires osm2pgsql **2.0.0** and refuses other versions.
+3. requires osm2pgsql **2.3.1** and refuses other versions.
 4. reads database credentials from `infra/.env`.
 5. runs a full flex import into the dedicated `osm_import` schema.
 
-Install osm2pgsql 2.0.0 and the PostgreSQL client on the import host before running. Start PostGIS separately using the commands above. The import is a large, resource-intensive operation and is not run automatically by this repository change.
+Install osm2pgsql 2.3.1 and the PostgreSQL client on the import host before running. Start PostGIS separately using the commands above. The import is a large, resource-intensive operation and is not run automatically by this repository change.
 
 Run from the repository root only after reviewing database capacity and confirming the PBF is present:
 
