@@ -41,51 +41,56 @@ local function is_poi(tags)
 end
 
 local function insert(target, object, geometry)
-    if not geometry then return end
+    if not geometry or geometry:is_null() then return end
+    -- osm2pgsql fills the id and type columns automatically.
     target:insert({
-        osm_id = object.id,
-        osm_type = object.type:sub(1, 1):upper(),
         tags = object.tags,
         name = object.tags.name,
         geom = geometry,
     })
 end
 
-local function process_point(object)
+function osm2pgsql.process_node(object)
     local tags = object.tags
     local point = object:as_point()
     if has_address(tags) then insert(address_points, object, point) end
     if is_poi(tags) then insert(pois, object, point) end
 end
 
-local function process_linear(object)
+function osm2pgsql.process_way(object)
     local tags = object.tags
+
     if tags.highway ~= nil then
         insert(roads, object, object:as_linestring())
     end
+
+    local area = object:as_polygon()
     if tags.building ~= nil and tags.building ~= 'no' then
-        insert(buildings, object, object:as_polygon())
+        insert(buildings, object, area)
+    elseif has_address(tags) then
+        insert(buildings, object, area)
     end
-    if has_address(tags) then
-        insert(buildings, object, object:as_polygon())
-    end
-    if is_poi(tags) then
-        insert(pois, object, object:as_polygon())
-    end
+    if is_poi(tags) then insert(pois, object, area) end
     if tags.landuse ~= nil or tags.natural ~= nil
         or tags.waterway == 'riverbank' then
-        insert(landuse, object, object:as_polygon())
+        insert(landuse, object, area)
     end
-end
-
-function osm2pgsql.process_node(object)
-    process_point(object)
-end
-
-function osm2pgsql.process_way(object)
-    process_linear(object)
 end
 
 function osm2pgsql.process_relation(object)
-    process_linear(object)
+    local tags = object.tags
+    local area = object:as_multipolygon()
+
+    if tags.type == 'multipolygon' or tags.type == 'boundary' then
+        if tags.building ~= nil and tags.building ~= 'no' then
+            insert(buildings, object, area)
+        elseif has_address(tags) then
+            insert(buildings, object, area)
+        end
+        if is_poi(tags) then insert(pois, object, area) end
+        if tags.landuse ~= nil or tags.natural ~= nil
+            or tags.waterway == 'riverbank' then
+            insert(landuse, object, area)
+        end
+    end
 end
