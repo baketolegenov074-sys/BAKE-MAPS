@@ -28,3 +28,9 @@ data/osm/manifest.txt
 # OS
 .DS_Store
 Thumbs.db
+
+# Generated map archives and temporary tile-build files
+data/tiles/*.pmtiles
+data/tiles/*.mbtiles
+data/tiles/*.tmp
+data/tiles/*.part
