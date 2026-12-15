@@ -16,5 +16,23 @@ services:
       timeout: 5s
       retries: 10
 
+  martin:
+    image: ghcr.io/maplibre/martin:2.1.0
+    container_name: bake-maps-martin
+    restart: unless-stopped
+    ports:
+      - "${MARTIN_PORT:-3000}:3000"
+    command: ["--config", "/config/martin.yaml"]
+    volumes:
+      - ./martin.yaml:/config/martin.yaml:ro
+      - ../data/tiles:/tiles:ro
+      - ../styles:/styles:ro
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/martin", "health"]
+      interval: 15s
+      timeout: 6s
+      retries: 10
+      start_period: 30s
+
 volumes:
   bake_maps_postgis:
