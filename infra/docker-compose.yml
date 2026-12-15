@@ -1,0 +1,20 @@
+services:
+  postgis:
+    image: postgis/postgis:17-3.5
+    container_name: bake-maps-postgis
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - bake_maps_postgis:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-bake_maps} -d ${POSTGRES_DB:-bake_maps}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  bake_maps_postgis:
