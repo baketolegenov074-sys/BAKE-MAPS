@@ -1,0 +1,2 @@
+OSM extracts are downloaded here by scripts/download-kazakhstan-osm.sh.
+Large source data files and manifests are not committed to Git.
