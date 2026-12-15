@@ -62,6 +62,7 @@ osm_snapshot_timestamp=$SNAPSHOT_DATE
 file=kazakhstan-latest.osm.pbf
 size=$SIZE
 sha256=$SHA256
+local_sha256=$SHA256
 checksum_validation=SHA-256 verified against pinned mirror manifest when mirror is used
 license=Open Database License (ODbL); retain attribution and comply with share-alike requirements
 attribution=© OpenStreetMap contributors
