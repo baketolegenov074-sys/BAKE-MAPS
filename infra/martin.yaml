@@ -1,0 +1,8 @@
+# BAKE MAPS vector tile service.
+# The PMTiles archive is generated locally and mounted read-only.
+listen_addresses:
+  - 0.0.0.0:3000
+
+pmtiles:
+  paths:
+    - /tiles
