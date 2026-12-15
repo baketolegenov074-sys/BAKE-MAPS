@@ -50,4 +50,28 @@ docker run --rm \
   --minzoom="${MIN_ZOOM}" \
   --maxzoom="${MAX_ZOOM}"
 
-echo "PMTiles archive created: ${OUTPUT_FILE}"
+if [[ ! -s "${OUTPUT_FILE}" ]]; then
+  echo "Planetiler returned without creating a non-empty PMTiles archive." >&2
+  exit 1
+fi
+
+BUILD_SHA256="$(sha256sum "${OUTPUT_FILE}" | awk '{print $1}')"
+BUILD_SIZE="$(du -h "${OUTPUT_FILE}" | awk '{print $1}')"
+BUILT_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+cat > "${OUTPUT_DIR}/kazakhstan.manifest.txt" <<EOF
+source_pbf=kazakhstan-latest.osm.pbf
+source_sha256=${PBF_SHA256}
+generator=Planetiler
+generator_image=${PLANETILER_IMAGE}
+profile=OpenMapTiles
+tile_format=PMTiles
+min_zoom=${MIN_ZOOM}
+max_zoom=${MAX_ZOOM}
+built_at_utc=${BUILT_AT}
+archive_size=${BUILD_SIZE}
+archive_sha256=${BUILD_SHA256}
+attribution=© OpenStreetMap contributors; © OpenMapTiles
+EOF
+
+echo "PMTiles archive created: ${OUTPUT_FILE} (${BUILD_SIZE})"
+echo "Build manifest: ${OUTPUT_DIR}/kazakhstan.manifest.txt"
