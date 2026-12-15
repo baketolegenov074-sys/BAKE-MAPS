@@ -19,6 +19,12 @@ android/key.properties
 *.jks
 *.keystore
 
+# Local infrastructure secrets and volumes
+infra/.env
+data/osm/*.pbf
+data/osm/*.pbf.*
+data/osm/manifest.txt
+
 # OS
 .DS_Store
 Thumbs.db
