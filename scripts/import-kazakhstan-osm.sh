@@ -69,4 +69,22 @@ osm2pgsql \
   -- \
   "${PBF_FILE}"
 
+SOURCE_URL="$(sed -n 's/^source_url=//p' "${MANIFEST_FILE}" | head -n1)"
+FETCHED_AT="$(sed -n 's/^fetched_at_utc=//p' "${MANIFEST_FILE}" | head -n1)"
+if [[ -z "${SOURCE_URL}" || -z "${FETCHED_AT}" ]]; then
+  echo "The OSM manifest is missing source_url or fetched_at_utc." >&2
+  exit 1
+fi
+
+psql "host=${DB_HOST} port=${DB_PORT} dbname=${POSTGRES_DB} user=${POSTGRES_USER}" \
+  -v ON_ERROR_STOP=1 \
+  -v source_url="${SOURCE_URL}" \
+  -v fetched_at="${FETCHED_AT}" \
+  -v source_sha256="${PBF_SHA256}" \
+  -v tool_version="${ACTUAL_VERSION}" \
+  -v schema_version="1" \
+  -c "INSERT INTO osm_import.import_runs
+      (source_url, source_fetched_at_utc, source_sha256, osm2pgsql_version, import_schema_version)
+      VALUES (:'source_url', :'fetched_at', :'source_sha256', :'tool_version', :'schema_version');"
+
 unset PGPASSWORD
