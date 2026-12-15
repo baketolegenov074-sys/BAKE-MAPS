@@ -10,12 +10,18 @@ Independent map platform for all of Kazakhstan.
 - Kazakhstan OSM extract downloader with checksum verification.
 - Local PostGIS development database with separate OSM and BAKE schemas.
 - Separate architecture for address search, routing, tile hosting, and offline maps.
+- Planetiler PMTiles generation runner for the Kazakhstan extract.
+- Martin tile API configuration for self-hosted PMTiles and style files.
+- First provisional BAKE MAPS vector style (palette remains subject to owner feedback).
 
 ## Temporary prototype map source
 The first screen currently uses the public MapLibre demo style only to bring up the map client. This is a development placeholder, not a production tile dependency. It will be replaced by BAKE-hosted vector tiles and the BAKE map style.
 
-## Geodata preparation
-See [Kazakhstan OSM pipeline](docs/GEODATA_PIPELINE.md). Downloaded extracts, local database credentials, and manifests are excluded from Git.
+## Geodata and vector tiles
+- [Kazakhstan OSM import pipeline](docs/GEODATA_PIPELINE.md)
+- [Vector tile generation and serving](docs/VECTOR_TILES.md)
+
+Downloaded extracts, generated tile archives, local database credentials, and manifests are excluded from Git.
 
 ## Development rules
 - Active branch: `bake-maps-dev`
