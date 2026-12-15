@@ -42,13 +42,12 @@ echo "Output: ${OUTPUT_FILE}"
 
 docker run --rm \
   --memory="${CONTAINER_MEMORY}" \
+  -e "JAVA_TOOL_OPTIONS=-Xmx${PLANETILER_MEMORY}" \
   -v "${ROOT_DIR}/data:/data" \
   "${PLANETILER_IMAGE}" \
   --osm-path=/data/osm/kazakhstan-latest.osm.pbf \
   --output=/data/tiles/kazakhstan.pmtiles \
   --minzoom="${MIN_ZOOM}" \
-  --maxzoom="${MAX_ZOOM}" \
-  --memory="${PLANETILER_MEMORY}" \
-  --download=false
+  --maxzoom="${MAX_ZOOM}"
 
 echo "PMTiles archive created: ${OUTPUT_FILE}"
