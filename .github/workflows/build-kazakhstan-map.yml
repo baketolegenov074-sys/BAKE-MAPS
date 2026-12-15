@@ -1,0 +1,57 @@
+name: BAKE MAPS - Build Kazakhstan map
+
+on:
+  push:
+    branches:
+      - bake-maps-dev
+    paths:
+      - ".github/workflows/build-kazakhstan-map.yml"
+      - "scripts/download-kazakhstan-osm.sh"
+      - "scripts/build-kazakhstan-tiles.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bake-maps-kazakhstan-map
+  cancel-in-progress: false
+
+jobs:
+  build-kazakhstan:
+    name: Download OSM and generate PMTiles
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout BAKE MAPS development branch
+        uses: actions/checkout@v4
+        with:
+          ref: bake-maps-dev
+
+      - name: Show runner capacity
+        run: |
+          nproc
+          free -h
+          df -h .
+
+      - name: Download and verify Kazakhstan OSM extract
+        run: bash scripts/download-kazakhstan-osm.sh
+
+      - name: Generate Kazakhstan vector tiles
+        env:
+          PLANETILER_MEMORY: 12g
+          PLANETILER_CONTAINER_MEMORY: 14g
+          MIN_ZOOM: "0"
+          MAX_ZOOM: "15"
+        run: bash scripts/build-kazakhstan-tiles.sh
+
+      - name: Upload Kazakhstan PMTiles archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: bake-maps-kazakhstan-pmtiles
+          path: |
+            data/tiles/kazakhstan.pmtiles
+            data/tiles/kazakhstan.manifest.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
