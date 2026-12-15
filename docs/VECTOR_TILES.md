@@ -26,7 +26,7 @@ bash scripts/build-kazakhstan-tiles.sh
 Defaults:
 - Output: `data/tiles/kazakhstan.pmtiles`
 - Zoom range: 0–15
-- Planetiler heap: 4 GB
+- Planetiler JVM heap: 4 GB
 - Container memory limit: 8 GB
 
 Override with environment variables, for example:
@@ -35,7 +35,7 @@ Override with environment variables, for example:
 PLANETILER_MEMORY=6g PLANETILER_CONTAINER_MEMORY=10g MAX_ZOOM=16 bash scripts/build-kazakhstan-tiles.sh
 ```
 
-The runner verifies the PBF SHA-256 against the downloader manifest and refuses to overwrite an existing archive. It does not download source data. Planetiler requires additional temporary disk space; check available storage before a full-country run. The archive is generated locally and is never committed to Git.
+The runner verifies the PBF SHA-256 against the downloader manifest and refuses to overwrite an existing archive. It does not download or replace the Kazakhstan OSM PBF. Planetiler may download the small auxiliary Natural Earth and water datasets required by its default OpenMapTiles profile; the Kazakhstan PBF itself is always read from the locally verified file. The build requires additional temporary disk space; check available storage before a full-country run. The archive is generated locally and is never committed to Git.
 
 ## Serve the archive locally
 
