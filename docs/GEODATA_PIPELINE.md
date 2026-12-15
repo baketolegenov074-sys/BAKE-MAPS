@@ -48,7 +48,7 @@ The import profile is `import/osm2pgsql/bake.lua`. It separates source objects i
 
 Original OSM tags are retained as JSONB, along with OSM object type/ID, name and geometry. This is a source import, not a normalized address index. Relations are processed where osm2pgsql can provide polygon geometry; incomplete or invalid geometries are not fabricated.
 
-The runner is `scripts/import-kazakhstan-osm.sh`. It:
+The runner is `scripts/import-kazakhstan-osm.sh`. After a successful import it appends the source URL, source timestamp, PBF SHA-256, tool version and import schema version to `osm_import.import_runs` (created by `infra/init/002-create-import-metadata.sql`). This provenance table is separate from osm2pgsql-managed tables and survives their rebuilds. It:
 1. Requires the downloaded PBF and manifest.
 2. verifies the local SHA-256 against the manifest.
 3. requires osm2pgsql **2.3.1** and refuses other versions.
