@@ -34,3 +34,4 @@ data/tiles/*.pmtiles
 data/tiles/*.mbtiles
 data/tiles/*.tmp
 data/tiles/*.part
+data/tiles/*.manifest.txt
