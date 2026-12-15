@@ -6,7 +6,7 @@ ENV_FILE="${ROOT_DIR}/infra/.env"
 PBF_FILE="${ROOT_DIR}/data/osm/kazakhstan-latest.osm.pbf"
 STYLE_FILE="${ROOT_DIR}/import/osm2pgsql/bake.lua"
 MANIFEST_FILE="${ROOT_DIR}/data/osm/manifest.txt"
-REQUIRED_VERSION="2.0.0"
+REQUIRED_VERSION="2.3.1"
 
 if [[ ! -f "${ENV_FILE}" ]]; then
   echo "Missing infra/.env. Copy infra/.env.example and set credentials." >&2
@@ -37,7 +37,7 @@ set +a
 : "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
 
 PBF_SHA256="$(sha256sum "${PBF_FILE}" | awk '{print $1}')"
-if ! grep -Fq "sha256=${PBF_SHA256}" "${MANIFEST_FILE}"; then
+if ! grep -Fq "local_sha256=${PBF_SHA256}" "${MANIFEST_FILE}"; then
   echo "PBF SHA-256 does not match the download manifest." >&2
   exit 1
 fi
@@ -46,9 +46,12 @@ export PGPASSWORD="${POSTGRES_PASSWORD}"
 DB_HOST="${POSTGRES_HOST:-127.0.0.1}"
 DB_PORT="${POSTGRES_PORT:-5432}"
 
-psql "host=${DB_HOST} port=${DB_PORT} dbname=${POSTGRES_DB} user=${POSTGRES_USER}" \
-  -v ON_ERROR_STOP=1 \
-  -c "SELECT 1 FROM information_schema.schemata WHERE schema_name = 'osm_import';" >/dev/null
+SCHEMA_EXISTS="$(psql "host=${DB_HOST} port=${DB_PORT} dbname=${POSTGRES_DB} user=${POSTGRES_USER}" \
+  -v ON_ERROR_STOP=1 -Atc "SELECT EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = 'osm_import');")"
+if [[ "${SCHEMA_EXISTS}" != "t" ]]; then
+  echo "Required osm_import schema is missing. Initialize the PostGIS database first." >&2
+  exit 1
+fi
 
 echo "Starting full Kazakhstan OSM import."
 echo "Source SHA-256: ${PBF_SHA256}"
