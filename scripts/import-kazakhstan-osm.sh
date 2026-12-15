@@ -82,9 +82,11 @@ psql "host=${DB_HOST} port=${DB_PORT} dbname=${POSTGRES_DB} user=${POSTGRES_USER
   -v fetched_at="${FETCHED_AT}" \
   -v source_sha256="${PBF_SHA256}" \
   -v tool_version="${ACTUAL_VERSION}" \
-  -v schema_version="1" \
-  -c "INSERT INTO osm_import.import_runs
-      (source_url, source_fetched_at_utc, source_sha256, osm2pgsql_version, import_schema_version)
-      VALUES (:'source_url', :'fetched_at', :'source_sha256', :'tool_version', :'schema_version');"
+  -v schema_version="1" <<'SQL'
+INSERT INTO osm_import.import_runs
+  (source_url, source_fetched_at_utc, source_sha256, osm2pgsql_version, import_schema_version)
+VALUES
+  (:'source_url', :'fetched_at', :'source_sha256', :'tool_version', :'schema_version');
+SQL
 
 unset PGPASSWORD
