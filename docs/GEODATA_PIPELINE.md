@@ -37,9 +37,33 @@ The database initializes separate schemas:
 
 Do not put BAKE-owned corrections into OSM import tables. Re-importing OSM must never erase BAKE data.
 
-## Import stage
+## Flex import profile
 
-The extract is not yet imported automatically. The next implementation step is a version-pinned osm2pgsql flex import profile, with explicit tables and tag mappings for roads, buildings, address points, landuse, and POIs. Import must be repeatable and record source URL, timestamp, extract checksum, tool version, and schema version.
+The import profile is `import/osm2pgsql/bake.lua`. It separates source objects into:
+- `osm_import.roads` — OSM ways with `highway`.
+- `osm_import.buildings` — buildings and address-bearing polygons.
+- `osm_import.address_points` — address-bearing OSM nodes.
+- `osm_import.pois` — common amenity, shop, tourism, leisure and service features.
+- `osm_import.landuse` — landuse, natural and riverbank polygons.
+
+Original OSM tags are retained as JSONB, along with OSM object type/ID, name and geometry. This is a source import, not a normalized address index. Relations are processed where osm2pgsql can provide polygon geometry; incomplete or invalid geometries are not fabricated.
+
+The runner is `scripts/import-kazakhstan-osm.sh`. It:
+1. Requires the downloaded PBF and manifest.
+2. verifies the local SHA-256 against the manifest.
+3. requires osm2pgsql **2.0.0** and refuses other versions.
+4. reads database credentials from `infra/.env`.
+5. runs a full flex import into the dedicated `osm_import` schema.
+
+Install osm2pgsql 2.0.0 and the PostgreSQL client on the import host before running. Start PostGIS separately using the commands above. The import is a large, resource-intensive operation and is not run automatically by this repository change.
+
+Run from the repository root only after reviewing database capacity and confirming the PBF is present:
+
+```bash
+bash scripts/import-kazakhstan-osm.sh
+```
+
+A full `--create` import replaces the osm2pgsql-managed tables in `osm_import`; it does not write to `bake_data`, `address_search`, `routing`, or `tile_build`. Do not run it against a database containing manually maintained tables in `osm_import`.
 
 ## Attribution and licensing
 
@@ -47,4 +71,4 @@ OpenStreetMap data is © OpenStreetMap contributors and is available under the O
 
 ## Current boundary
 
-This stage only adds a reproducible source download and local database foundation. It does not deploy a public server, publish tiles, run an import, or start GitHub Actions.
+This stage adds a reproducible source download and an explicit flex import profile. It does not download the PBF, start Docker, run an import, deploy a public server, publish tiles, or start GitHub Actions.
