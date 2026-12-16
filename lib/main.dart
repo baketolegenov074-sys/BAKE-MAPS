@@ -160,6 +160,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
         final latValue = raw['lat'] ?? (raw['center'] as Map?)?['lat'];
         final lonValue = raw['lon'] ?? (raw['center'] as Map?)?['lon'];
         if (latValue is! num || lonValue is! num) continue;
+        final latitude = latValue.toDouble();
+        final longitude = lonValue.toDouble();
+        if (latitude < 40.5 || latitude > 55.5 ||
+            longitude < 46.4 || longitude > 87.3) continue;
         final id = '${raw['type']}/${raw['id']}';
         if (!seen.add(id)) continue;
 
@@ -176,7 +180,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
             ? fullAddress
             : addressParts.join(', ');
         options.add(CircleOptions(
-          geometry: LatLng(latValue.toDouble(), lonValue.toDouble()),
+          geometry: LatLng(latitude, longitude),
           circleRadius: 8,
           circleColor: '#F2C94C',
           circleStrokeColor: '#11151B',
@@ -185,7 +189,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
         details.add({
           'name': name,
           'address': address,
-          'coordinates': '${latValue.toStringAsFixed(6)}, ${lonValue.toStringAsFixed(6)}',
+          'coordinates': '${latitude.toStringAsFixed(6)}, ${longitude.toStringAsFixed(6)}',
           'source': 'OpenStreetMap',
         });
       }
