@@ -50,20 +50,51 @@
             "class"
           ],
           "park",
-          "#C9E3B8",
-          "garden",
-          "#CBE5B5",
+          "#BCE3BE",
           "grass",
-          "#D6EBC7",
+          "#C8E6C9",
           "wood",
-          "#BBD9AE",
+          "#BCE3BE",
+          "forest",
+          "#BCE3BE",
+          "recreation_ground",
+          "#C8E6C9",
+          "garden",
+          "#C8E6C9",
+          "zoo",
+          "#B2DFDB",
+          "theme_park",
+          "#B2DFDB",
           "school",
           "#F2DDA0",
           "residential",
           "#ECEAE3",
           "#E8E7DF"
         ],
-        "fill-opacity": 0.86
+        "fill-opacity": 0.85,
+        "fill-outline-color": [
+          "match",
+          [
+            "get",
+            "class"
+          ],
+          "zoo",
+          "#80CBC4",
+          "theme_park",
+          "#80CBC4",
+          "#81C784"
+        ]
+      }
+    },
+    {
+      "id": "park-area-highlight",
+      "type": "fill",
+      "source": "bake-kazakhstan",
+      "source-layer": "park",
+      "paint": {
+        "fill-color": "#BCE3BE",
+        "fill-opacity": 0.85,
+        "fill-outline-color": "#81C784"
       }
     },
     {
@@ -545,7 +576,7 @@
       "type": "symbol",
       "source": "bake-kazakhstan",
       "source-layer": "poi",
-      "minzoom": 13.5,
+      "minzoom": 12.5,
       "filter": [
         "in",
         [
@@ -555,7 +586,10 @@
         [
           "literal",
           [
-            "park"
+            "park",
+            "zoo",
+            "theme_park",
+            "garden"
           ]
         ]
       ],
@@ -586,12 +620,14 @@
           [
             "zoom"
           ],
-          13.5,
-          11,
-          17,
-          15
+          12.5,
+          12,
+          16,
+          15,
+          18,
+          17
         ],
-        "text-max-width": 12,
+        "text-max-width": 14,
         "text-anchor": "top",
         "text-offset": [
           0,
@@ -600,9 +636,9 @@
         "text-optional": true
       },
       "paint": {
-        "text-color": "#285B35",
-        "text-halo-color": "#F4F2E8",
-        "text-halo-width": 1.7
+        "text-color": "#1B5E20",
+        "text-halo-color": "#FFFFFF",
+        "text-halo-width": 1.5
       }
     },
     {
@@ -1150,7 +1186,7 @@
       "type": "symbol",
       "source": "bake-kazakhstan",
       "source-layer": "park",
-      "minzoom": 13,
+      "minzoom": 12.5,
       "layout": {
         "text-field": [
           "coalesce",
@@ -1178,19 +1214,21 @@
           [
             "zoom"
           ],
-          13,
-          11,
-          17,
-          15
+          12.5,
+          12,
+          16,
+          15,
+          18,
+          17
         ],
         "text-max-width": 12,
         "text-anchor": "center",
         "text-optional": true
       },
       "paint": {
-        "text-color": "#285B35",
-        "text-halo-color": "#F4F2E8",
-        "text-halo-width": 1.7
+        "text-color": "#1B5E20",
+        "text-halo-color": "#FFFFFF",
+        "text-halo-width": 1.5
       }
     },
     {
