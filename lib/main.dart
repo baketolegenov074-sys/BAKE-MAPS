@@ -58,10 +58,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
   final TextEditingController _searchController = TextEditingController();
   List<Map<String, dynamic>> _addressResults = [];
   bool _isSearchingAddress = false;
-  bool _isLoadingBanks = false;
-  bool _bankLoadPending = false;
-  String? _lastBankBoundsKey;
-  final Map<String, Map<String, String>> _bankDetailsByCircleId = {};
 
   Future<void> _searchAddress() async {
     final query = _searchController.text.trim();
