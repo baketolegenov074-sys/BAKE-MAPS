@@ -59,6 +59,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
   List<Map<String, dynamic>> _addressResults = [];
   bool _isSearchingAddress = false;
   bool _isLoadingBanks = false;
+  bool _bankLoadPending = false;
+  String? _lastBankBoundsKey;
   final Map<String, Map<String, String>> _bankDetailsByCircleId = {};
 
   Future<void> _searchAddress() async {
@@ -111,7 +113,11 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
 
   Future<void> _loadBankBranches() async {
     final controller = _mapController;
-    if (controller == null || !_mapLoaded || _isLoadingBanks) return;
+    if (controller == null || !_mapLoaded) return;
+    if (_isLoadingBanks) {
+      _bankLoadPending = true;
+      return;
+    }
 
     setState(() => _isLoadingBanks = true);
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
@@ -121,10 +127,12 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
       final west = bounds.southwest.longitude;
       final north = bounds.northeast.latitude;
       final east = bounds.northeast.longitude;
-      if ((north - south) > 8 || (east - west) > 8) {
-        _showMessage('Приблизьте карту до города, чтобы загрузить отделения банков.');
-        return;
-      }
+      if ((north - south) > 8 || (east - west) > 8) return;
+      final boundsKey = [
+        south.toStringAsFixed(3), west.toStringAsFixed(3),
+        north.toStringAsFixed(3), east.toStringAsFixed(3),
+      ].join(':');
+      if (boundsKey == _lastBankBoundsKey) return;
 
       final query = '[out:json][timeout:25];('
           'node["amenity"="bank"]($south,$west,$north,$east);'
@@ -150,6 +158,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
       final decoded = jsonDecode(body) as Map<String, dynamic>;
       final elements = decoded['elements'] as List<dynamic>? ?? [];
       final options = <CircleOptions>[];
+      final labelOptions = <SymbolOptions>[];
       final details = <Map<String, String>>[];
       final seen = <String>{};
       for (final raw in elements) {
@@ -181,10 +190,24 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
             : addressParts.join(', ');
         options.add(CircleOptions(
           geometry: LatLng(latitude, longitude),
-          circleRadius: 8,
+          circleRadius: 7,
           circleColor: '#F2C94C',
           circleStrokeColor: '#11151B',
-          circleStrokeWidth: 2.5,
+          circleStrokeWidth: 2,
+        ));
+        final visibleLabel = address.isEmpty ? name : '$name\\n$address';
+        labelOptions.add(SymbolOptions(
+          geometry: LatLng(latitude, longitude),
+          textField: visibleLabel,
+          textSize: 11,
+          textColor: '#FFFFFF',
+          textHaloColor: '#11151B',
+          textHaloWidth: 1.8,
+          textAnchor: 'top',
+          textOffset: const Offset(0, 1.15),
+          textMaxWidth: 24,
+          textAllowOverlap: false,
+          iconAllowOverlap: true,
         ));
         details.add({
           'name': name,
@@ -195,6 +218,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
       }
 
       await controller.clearCircles();
+      await controller.clearSymbols();
       _bankDetailsByCircleId.clear();
       if (options.isNotEmpty) {
         final circles = await controller.addCircles(
@@ -204,17 +228,18 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
         for (var i = 0; i < circles.length; i++) {
           _bankDetailsByCircleId[circles[i].id] = details[i];
         }
+        await controller.addSymbols(labelOptions);
       }
-      if (mounted) {
-        _showMessage(options.isEmpty
-            ? 'В этой области отделения банков не найдены в OpenStreetMap.'
-            : 'На карте отмечено отделений: ${options.length}. Нажмите на метку для адреса.');
-      }
+      _lastBankBoundsKey = boundsKey;
     } catch (error) {
       if (mounted) _showMessage('Не удалось загрузить отделения банков: $error');
     } finally {
       client.close(force: true);
       if (mounted) setState(() => _isLoadingBanks = false);
+      if (_bankLoadPending && mounted) {
+        _bankLoadPending = false;
+        _loadBankBranches();
+      }
     }
   }
 
@@ -282,6 +307,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     await _registerBusStopImage();
     if (mounted) {
       setState(() => _mapLoaded = true);
+      _lastBankBoundsKey = null;
+      _loadBankBranches();
     }
   }
 
@@ -495,6 +522,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
             scrollGesturesEnabled: true,
             onMapCreated: _onMapCreated,
             onStyleLoadedCallback: _onStyleLoaded,
+            onCameraIdle: _loadBankBranches,
           ),
           SafeArea(
             child: Padding(
