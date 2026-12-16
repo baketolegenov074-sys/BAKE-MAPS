@@ -98,7 +98,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
       type: FileType.custom,
       allowedExtensions: const ['pmtiles'],
     );
-    if (selectedFiles == null || selectedFiles.isEmpty) return;
+    if (selectedFiles.isEmpty) return;
 
     final selectedPath = selectedFiles.first.path;
     if (selectedPath == null) {
