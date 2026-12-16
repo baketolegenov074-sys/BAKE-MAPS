@@ -74,7 +74,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     const size = 28.0;
     final recorder = ui.PictureRecorder();
     final canvas = ui.Canvas(recorder);
-    final bounds = ui.Rect.fromLTWH(0, 0, size, size);
+    const bounds = ui.Rect.fromLTWH(0, 0, size, size);
 
     final bluePaint = ui.Paint()..color = const ui.Color(0xFF1565C0);
     final whitePaint = ui.Paint()
