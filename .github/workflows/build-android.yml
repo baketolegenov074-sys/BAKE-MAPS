@@ -34,7 +34,9 @@ jobs:
           cache: true
 
       - name: Generate Android platform project
-        run: flutter create --platforms=android --project-name bake_maps --org com.bakemaps .
+        run: |
+          flutter create --platforms=android --project-name bake_maps --org com.bakemaps .
+          rm -f test/widget_test.dart
 
       - name: Install dependencies
         run: flutter pub get
