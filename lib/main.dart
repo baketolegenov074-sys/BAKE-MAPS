@@ -593,23 +593,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
                       ),
                     ),
                   ),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: FilledButton.tonalIcon(
-                        onPressed: _isLoadingBanks ? null : _loadBankBranches,
-                        icon: _isLoadingBanks
-                            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                            : const Icon(Icons.account_balance),
-                        label: Text(_isLoadingBanks ? 'Загрузка отделений…' : 'Отделения банков на карте'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xEE11151B),
-                          foregroundColor: const Color(0xFFF2C94C),
-                        ),
-                      ),
-                    ),
-                  ),
                   if (_addressResults.isNotEmpty)
                     Container(
                       margin: const EdgeInsets.only(top: 6),
