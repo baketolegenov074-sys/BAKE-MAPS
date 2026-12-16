@@ -71,7 +71,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     try {
       final uri = Uri.https('photon.komoot.io', '/api/', {
         'q': query,
-        'limit': '8',
+        // Kazakhstan bounds: [west, south, east, north].
+        'bbox': '46.4,40.5,87.3,55.5',
+        'limit': '30',
       });
       final request = await client.getUrl(uri);
       request.headers.set(HttpHeaders.userAgentHeader, 'BAKE-MAPS/0.1 (address search)');
@@ -84,11 +86,16 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
       final decoded = jsonDecode(body) as Map<String, dynamic>;
       final features = decoded['features'] as List<dynamic>? ?? [];
       final results = features.whereType<Map<String, dynamic>>().where((feature) {
+        final properties = feature['properties'];
+        final countryCode = properties is Map
+            ? properties['countrycode']?.toString().toUpperCase()
+            : null;
         final geometry = feature['geometry'];
         final coordinates = geometry is Map ? geometry['coordinates'] : null;
-        return coordinates is List && coordinates.length >= 2 &&
+        return countryCode == 'KZ' &&
+            coordinates is List && coordinates.length >= 2 &&
             coordinates[0] is num && coordinates[1] is num;
-      }).toList();
+      }).take(8).toList();
       if (!mounted) return;
       setState(() => _addressResults = results);
       if (results.isEmpty) _showMessage('Адрес не найден. Уточните улицу и номер дома.');
