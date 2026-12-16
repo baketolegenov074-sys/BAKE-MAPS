@@ -55,6 +55,80 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
   bool _hasLocalMap = false;
   bool _isNight = false;
   String? _dayStyleString;
+  final TextEditingController _searchController = TextEditingController();
+  List<Map<String, dynamic>> _addressResults = [];
+  bool _isSearchingAddress = false;
+
+  Future<void> _searchAddress() async {
+    final query = _searchController.text.trim();
+    if (query.length < 3 || _isSearchingAddress) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _isSearchingAddress = true;
+      _addressResults = [];
+    });
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+    try {
+      final uri = Uri.https('photon.komoot.io', '/api/', {
+        'q': query,
+        'limit': '8',
+        'lang': 'ru',
+      });
+      final request = await client.getUrl(uri);
+      request.headers.set(HttpHeaders.userAgentHeader, 'BAKE-MAPS/0.1 (address search)');
+      final response = await request.close().timeout(const Duration(seconds: 15));
+      if (response.statusCode != HttpStatus.ok) {
+        throw HttpException('Сервис поиска: HTTP ${response.statusCode}');
+      }
+      final body = await response.transform(utf8.decoder).join();
+      final decoded = jsonDecode(body) as Map<String, dynamic>;
+      final features = decoded['features'] as List<dynamic>? ?? [];
+      final results = features.whereType<Map<String, dynamic>>().where((feature) {
+        final geometry = feature['geometry'];
+        final coordinates = geometry is Map ? geometry['coordinates'] : null;
+        return coordinates is List && coordinates.length >= 2 &&
+            coordinates[0] is num && coordinates[1] is num;
+      }).toList();
+      if (!mounted) return;
+      setState(() => _addressResults = results);
+      if (results.isEmpty) _showMessage('Адрес не найден. Уточните улицу и номер дома.');
+    } catch (error) {
+      if (mounted) _showMessage('Поиск адреса недоступен: $error');
+    } finally {
+      client.close(force: true);
+      if (mounted) setState(() => _isSearchingAddress = false);
+    }
+  }
+
+  String _addressLabel(Map<String, dynamic> feature) {
+    final p = feature['properties'] as Map<String, dynamic>? ?? {};
+    final parts = [
+      p['name'],
+      p['housenumber'],
+      p['street'],
+      p['district'],
+      p['city'] ?? p['locality'],
+      p['state'],
+    ].where((value) => value != null && value.toString().trim().isNotEmpty)
+        .map((value) => value.toString().trim()).toList();
+    return parts.toSet().join(', ');
+  }
+
+  Future<void> _selectAddress(Map<String, dynamic> feature) async {
+    final coordinates = (feature['geometry'] as Map<String, dynamic>)['coordinates'] as List<dynamic>;
+    final longitude = (coordinates[0] as num).toDouble();
+    final latitude = (coordinates[1] as num).toDouble();
+    await _mapController?.animateCamera(
+      CameraUpdate.newCameraPosition(
+        CameraPosition(target: LatLng(latitude, longitude), zoom: 18),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {
+      _searchController.text = _addressLabel(feature);
+      _addressResults = [];
+    });
+  }
 
   void _onMapCreated(MapLibreMapController controller) {
     _mapController = controller;
@@ -245,6 +319,12 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
   }
 
   @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
   void initState() {
     super.initState();
     _loadLocalMapIfPresent();
@@ -324,6 +404,76 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
                   _MapControl(icon: Icons.public, onPressed: _resetView),
                   const SizedBox(width: 8),
                   _MapControl(icon: _isNight ? Icons.light_mode : Icons.dark_mode, onPressed: _toggleTheme),
+                ],
+              ),
+            ),
+          ),
+          Positioned(
+            left: 16,
+            right: 16,
+            top: 78,
+            child: SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Material(
+                    color: const Color(0xF211151B),
+                    borderRadius: BorderRadius.circular(14),
+                    child: TextField(
+                      controller: _searchController,
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: (_) => _searchAddress(),
+                      style: const TextStyle(color: Colors.white),
+                      decoration: InputDecoration(
+                        hintText: 'Адрес, микрорайон, дом',
+                        hintStyle: const TextStyle(color: Colors.white60),
+                        prefixIcon: const Icon(Icons.search, color: Color(0xFFF2C94C)),
+                        suffixIcon: IconButton(
+                          tooltip: 'Найти адрес',
+                          onPressed: _isSearchingAddress ? null : _searchAddress,
+                          icon: _isSearchingAddress
+                              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                              : const Icon(Icons.arrow_forward, color: Color(0xFFF2C94C)),
+                        ),
+                        filled: true,
+                        fillColor: Colors.transparent,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: const BorderSide(color: Color(0x55F2C94C)),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: const BorderSide(color: Color(0x55F2C94C)),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_addressResults.isNotEmpty)
+                    Container(
+                      margin: const EdgeInsets.only(top: 6),
+                      constraints: const BoxConstraints(maxHeight: 280),
+                      decoration: BoxDecoration(
+                        color: const Color(0xF211151B),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0x55F2C94C)),
+                      ),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        padding: EdgeInsets.zero,
+                        itemCount: _addressResults.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1, color: Colors.white12),
+                        itemBuilder: (context, index) {
+                          final feature = _addressResults[index];
+                          return ListTile(
+                            dense: true,
+                            leading: const Icon(Icons.location_on_outlined, color: Color(0xFFF2C94C)),
+                            title: Text(_addressLabel(feature), style: const TextStyle(color: Colors.white, fontSize: 14)),
+                            onTap: () => _selectAddress(feature),
+                          );
+                        },
+                      ),
+                    ),
                 ],
               ),
             ),
