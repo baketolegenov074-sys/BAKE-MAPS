@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -59,10 +60,66 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     _mapController = controller;
   }
 
-  void _onStyleLoaded() {
+  Future<void> _onStyleLoaded() async {
+    await _registerBusStopImage();
     if (mounted) {
       setState(() => _mapLoaded = true);
     }
+  }
+
+  Future<void> _registerBusStopImage() async {
+    final controller = _mapController;
+    if (controller == null) return;
+
+    const size = 28.0;
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    final bounds = ui.Rect.fromLTWH(0, 0, size, size);
+
+    final bluePaint = ui.Paint()..color = const ui.Color(0xFF1565C0);
+    final whitePaint = ui.Paint()
+      ..color = const ui.Color(0xFFFFFFFF)
+      ..style = ui.PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..strokeCap = ui.StrokeCap.round
+      ..strokeJoin = ui.StrokeJoin.round;
+
+    canvas.drawRRect(
+      ui.RRect.fromRectAndRadius(bounds.deflate(1), const ui.Radius.circular(6)),
+      bluePaint,
+    );
+    canvas.drawRRect(
+      ui.RRect.fromRectAndRadius(bounds.deflate(1.5), const ui.Radius.circular(6)),
+      whitePaint,
+    );
+
+    final shelter = ui.Path()
+      ..moveTo(6.5, 11)
+      ..lineTo(21.5, 11)
+      ..lineTo(19.5, 7)
+      ..lineTo(8.5, 7)
+      ..close()
+      ..moveTo(8, 11)
+      ..lineTo(8, 22)
+      ..moveTo(20, 11)
+      ..lineTo(20, 22)
+      ..moveTo(8, 17)
+      ..lineTo(20, 17)
+      ..moveTo(9, 19)
+      ..lineTo(19, 19)
+      ..moveTo(10, 19)
+      ..lineTo(10, 22)
+      ..moveTo(18, 19)
+      ..lineTo(18, 22);
+    canvas.drawPath(shelter, whitePaint);
+
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(28, 28);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    picture.dispose();
+    image.dispose();
+    if (data == null) return;
+    await controller.addImage('bake_bus_stop', data.buffer.asUint8List());
   }
 
   Future<void> _loadLocalMapIfPresent() async {
