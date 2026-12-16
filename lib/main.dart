@@ -206,8 +206,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
           textAnchor: 'top',
           textOffset: const Offset(0, 1.15),
           textMaxWidth: 24,
-          textAllowOverlap: false,
-          iconAllowOverlap: true,
         ));
         details.add({
           'name': name,
