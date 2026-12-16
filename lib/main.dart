@@ -230,8 +230,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
         title: Text(details['name'] ?? 'Отделение банка'),
         content: Text(
           '${address.isEmpty ? 'Точный адрес не указан в OpenStreetMap.' : address}'
-          '\\nКоординаты: ${details['coordinates'] ?? '—'}'
-          '\\nИсточник: OpenStreetMap',
+          '\nКоординаты: ${details['coordinates'] ?? '—'}'
+          '\nИсточник: OpenStreetMap',
         ),
         actions: [
           TextButton(
