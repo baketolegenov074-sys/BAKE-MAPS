@@ -44,7 +44,9 @@ jobs:
           python3 tools/import_osm_shymkent_traffic.py || true
           if [ ! -s data/import/osm-shymkent-traffic.geojson ]; then
             mkdir -p data/import
-            printf '%s\\n' '{"type":"FeatureCollection","metadata":{"license":"ODbL-1.0","attribution":"© OpenStreetMap contributors","verification_status":"needs_review"},"features":[]}' > data/import/osm-shymkent-traffic.geojson
+            cat > data/import/osm-shymkent-traffic.geojson <<'EOF'
+          {"type":"FeatureCollection","metadata":{"license":"ODbL-1.0","attribution":"© OpenStreetMap contributors","verification_status":"needs_review"},"features":[]}
+          EOF
           fi
 
       - name: Analyze Flutter project
