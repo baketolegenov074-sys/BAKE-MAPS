@@ -52,7 +52,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
   bool _mapLoaded = false;
   bool _isImporting = false;
   bool _hasLocalMap = false;
-  bool _trafficDataLoaded = false;
 
   void _onMapCreated(MapLibreMapController controller) {
     _mapController = controller;
@@ -92,10 +91,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
       final features = traffic['features'];
       if (features is List && features.isNotEmpty) {
         (sources['bake-shymkent-traffic'] as Map<String, dynamic>)['data'] = traffic;
-        _trafficDataLoaded = true;
       }
     } catch (_) {
-      _trafficDataLoaded = false;
     }
 
     if (!mounted) return;
