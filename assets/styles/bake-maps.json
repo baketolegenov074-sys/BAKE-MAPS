@@ -1212,6 +1212,141 @@
         "text-halo-color": "#F4F2E8",
         "text-halo-width": 1.7
       }
+    },
+    {
+      "id": "poi-bus-stop-icons",
+      "type": "symbol",
+      "source": "bake-kazakhstan",
+      "source-layer": "poi",
+      "minzoom": 14.5,
+      "filter": [
+        "any",
+        [
+          "in",
+          [
+            "get",
+            "class"
+          ],
+          [
+            "literal",
+            [
+              "bus",
+              "bus_stop"
+            ]
+          ]
+        ],
+        [
+          "==",
+          [
+            "get",
+            "subclass"
+          ],
+          "bus_stop"
+        ]
+      ],
+      "layout": {
+        "text-field": "🚌",
+        "text-font": [
+          "Open Sans Regular"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          14.5,
+          17,
+          18,
+          23
+        ],
+        "text-allow-overlap": false,
+        "text-ignore-placement": false
+      },
+      "paint": {
+        "text-color": "#1565C0",
+        "text-halo-color": "#FFFFFF",
+        "text-halo-width": 1.6
+      }
+    },
+    {
+      "id": "poi-bus-stop-labels",
+      "type": "symbol",
+      "source": "bake-kazakhstan",
+      "source-layer": "poi",
+      "minzoom": 14.5,
+      "filter": [
+        "any",
+        [
+          "in",
+          [
+            "get",
+            "class"
+          ],
+          [
+            "literal",
+            [
+              "bus",
+              "bus_stop"
+            ]
+          ]
+        ],
+        [
+          "==",
+          [
+            "get",
+            "subclass"
+          ],
+          "bus_stop"
+        ]
+      ],
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name:ru"
+          ],
+          [
+            "get",
+            "name:kk"
+          ],
+          [
+            "get",
+            "name"
+          ]
+        ],
+        "text-font": [
+          "Open Sans Regular"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          14.5,
+          10.5,
+          17,
+          14
+        ],
+        "text-max-width": 11,
+        "text-anchor": "top",
+        "text-offset": [
+          0,
+          0.75
+        ],
+        "text-optional": true
+      },
+      "paint": {
+        "text-color": "#15569A",
+        "text-halo-color": "#FFFFFF",
+        "text-halo-width": 1.8
+      }
     }
   ],
   "glyphs": "https://fonts.openmaptiles.org/{fontstack}/{range}.pbf"
