@@ -126,11 +126,16 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
       final mapDirectory = Directory('${directory.path}/BAKE_MAPS');
       await mapDirectory.create(recursive: true);
       final destination = File('${mapDirectory.path}/$_mapFileName');
+      final temporaryFile = File('${destination.path}.part');
+      if (await temporaryFile.exists()) {
+        await temporaryFile.delete();
+      }
+      await source.openRead().pipe(temporaryFile.openWrite());
       if (await destination.exists()) {
         await destination.delete();
       }
-      await source.openRead().pipe(destination.openWrite());
-      await _applyLocalMap(destination);
+      final importedFile = await temporaryFile.rename(destination.path);
+      await _applyLocalMap(importedFile);
       _showMessage('Карта Казахстана подключена.');
     } catch (error) {
       _showMessage('Не удалось подключить карту: $error');
