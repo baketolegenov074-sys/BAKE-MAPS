@@ -368,7 +368,7 @@
       "type": "symbol",
       "source": "bake-kazakhstan",
       "source-layer": "poi",
-      "minzoom": 13.5,
+      "minzoom": 13,
       "filter": [
         "in",
         [
@@ -378,20 +378,13 @@
         [
           "literal",
           [
-            "park",
-            "garden",
-            "grass",
-            "wood"
+            "park"
           ]
         ]
       ],
       "layout": {
         "text-field": [
           "coalesce",
-          [
-            "get",
-            "name"
-          ],
           [
             "get",
             "name:ru"
@@ -402,11 +395,11 @@
           ],
           [
             "get",
-            "name:latin"
+            "name"
           ]
         ],
         "text-font": [
-          "Open Sans Semibold"
+          "Open Sans Regular"
         ],
         "text-size": [
           "interpolate",
@@ -450,20 +443,13 @@
         [
           "literal",
           [
-            "school",
-            "college",
-            "university",
-            "kindergarten"
+            "school"
           ]
         ]
       ],
       "layout": {
         "text-field": [
           "coalesce",
-          [
-            "get",
-            "name"
-          ],
           [
             "get",
             "name:ru"
@@ -474,7 +460,7 @@
           ],
           [
             "get",
-            "name:latin"
+            "name"
           ],
           [
             "get",
@@ -482,7 +468,7 @@
           ]
         ],
         "text-font": [
-          "Open Sans Semibold"
+          "Open Sans Regular"
         ],
         "text-size": [
           "interpolate",
@@ -527,16 +513,14 @@
           "literal",
           [
             "hospital",
-            "clinic",
-            "doctors",
-            "pharmacy"
+            "clinic"
           ]
         ]
       ],
       "layout": {
         "text-field": "✚",
         "text-font": [
-          "Open Sans Bold"
+          "Open Sans Regular"
         ],
         "text-size": [
           "interpolate",
@@ -555,7 +539,7 @@
         "text-ignore-placement": false
       },
       "paint": {
-        "text-color": "#D92735",
+        "text-color": "#D32F2F",
         "text-halo-color": "#FFFFFF",
         "text-halo-width": 1.5
       }
@@ -576,19 +560,13 @@
           "literal",
           [
             "hospital",
-            "clinic",
-            "doctors",
-            "pharmacy"
+            "clinic"
           ]
         ]
       ],
       "layout": {
         "text-field": [
           "coalesce",
-          [
-            "get",
-            "name"
-          ],
           [
             "get",
             "name:ru"
@@ -599,11 +577,11 @@
           ],
           [
             "get",
-            "name:latin"
+            "name"
           ]
         ],
         "text-font": [
-          "Open Sans Semibold"
+          "Open Sans Regular"
         ],
         "text-size": [
           "interpolate",
@@ -661,7 +639,10 @@
           18,
           22
         ],
-        "text-allow-overlap": false
+        "text-allow-overlap": false,
+        "text-font": [
+          "Open Sans Regular"
+        ]
       },
       "paint": {
         "text-color": "#176DB2",
@@ -688,10 +669,6 @@
           "coalesce",
           [
             "get",
-            "name"
-          ],
-          [
-            "get",
             "name:ru"
           ],
           [
@@ -700,11 +677,11 @@
           ],
           [
             "get",
-            "name:latin"
+            "name"
           ]
         ],
         "text-font": [
-          "Open Sans Semibold"
+          "Open Sans Regular"
         ],
         "text-size": [
           "interpolate",
@@ -764,10 +741,6 @@
           "coalesce",
           [
             "get",
-            "name"
-          ],
-          [
-            "get",
             "name:ru"
           ],
           [
@@ -776,11 +749,11 @@
           ],
           [
             "get",
-            "name:latin"
+            "name"
           ]
         ],
         "text-font": [
-          "Open Sans Semibold"
+          "Open Sans Regular"
         ],
         "text-size": [
           "interpolate",
@@ -835,7 +808,7 @@
       "layout": {
         "text-field": "●",
         "text-font": [
-          "Open Sans Bold"
+          "Open Sans Regular"
         ],
         "text-size": [
           "interpolate",
@@ -989,6 +962,54 @@
           18
         ],
         "text-allow-overlap": false
+      }
+    },
+    {
+      "id": "park-source-labels",
+      "type": "symbol",
+      "source": "bake-kazakhstan",
+      "source-layer": "park",
+      "minzoom": 13,
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name:ru"
+          ],
+          [
+            "get",
+            "name:kk"
+          ],
+          [
+            "get",
+            "name"
+          ]
+        ],
+        "text-font": [
+          "Open Sans Regular"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          13,
+          11,
+          17,
+          15
+        ],
+        "text-max-width": 12,
+        "text-anchor": "center",
+        "text-optional": true
+      },
+      "paint": {
+        "text-color": "#285B35",
+        "text-halo-color": "#F4F2E8",
+        "text-halo-width": 1.7
       }
     }
   ],
