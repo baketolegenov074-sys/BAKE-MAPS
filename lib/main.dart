@@ -195,7 +195,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
           circleStrokeColor: '#11151B',
           circleStrokeWidth: 2,
         ));
-        final visibleLabel = address.isEmpty ? name : '$name\\n$address';
+        final visibleLabel = address.isEmpty ? name : '$name\n$address';
         labelOptions.add(SymbolOptions(
           geometry: LatLng(latitude, longitude),
           textField: visibleLabel,
