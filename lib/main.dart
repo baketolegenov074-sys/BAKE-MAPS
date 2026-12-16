@@ -172,7 +172,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
         final latitude = latValue.toDouble();
         final longitude = lonValue.toDouble();
         if (latitude < 40.5 || latitude > 55.5 ||
-            longitude < 46.4 || longitude > 87.3) continue;
+            longitude < 46.4 || longitude > 87.3) {
+          continue;
+        }
         final id = '${raw['type']}/${raw['id']}';
         if (!seen.add(id)) continue;
 
