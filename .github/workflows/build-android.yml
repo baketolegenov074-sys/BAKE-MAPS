@@ -4,8 +4,6 @@ on:
   push:
     branches:
       - bake-maps-dev
-    paths:
-      - ".github/workflows/build-android.yml"
   workflow_dispatch:
 
 permissions:
