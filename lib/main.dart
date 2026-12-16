@@ -72,15 +72,15 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
       final uri = Uri.https('photon.komoot.io', '/api/', {
         'q': query,
         'limit': '8',
-        'lang': 'ru',
       });
       final request = await client.getUrl(uri);
       request.headers.set(HttpHeaders.userAgentHeader, 'BAKE-MAPS/0.1 (address search)');
+      request.headers.set(HttpHeaders.acceptLanguageHeader, 'ru,en;q=0.8');
       final response = await request.close().timeout(const Duration(seconds: 15));
-      if (response.statusCode != HttpStatus.ok) {
-        throw HttpException('Сервис поиска: HTTP ${response.statusCode}');
-      }
       final body = await response.transform(utf8.decoder).join();
+      if (response.statusCode != HttpStatus.ok) {
+        throw HttpException('Сервис поиска: HTTP ${response.statusCode}: ${body.substring(0, body.length > 240 ? 240 : body.length)}');
+      }
       final decoded = jsonDecode(body) as Map<String, dynamic>;
       final features = decoded['features'] as List<dynamic>? ?? [];
       final results = features.whereType<Map<String, dynamic>>().where((feature) {
