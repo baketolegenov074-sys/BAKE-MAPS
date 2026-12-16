@@ -58,6 +58,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
   final TextEditingController _searchController = TextEditingController();
   List<Map<String, dynamic>> _addressResults = [];
   bool _isSearchingAddress = false;
+  bool _isLoadingBanks = false;
+  final Map<String, Map<String, String>> _bankDetailsByCircleId = {};
 
   Future<void> _searchAddress() async {
     final query = _searchController.text.trim();
@@ -107,6 +109,136 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     }
   }
 
+  Future<void> _loadBankBranches() async {
+    final controller = _mapController;
+    if (controller == null || !_mapLoaded || _isLoadingBanks) return;
+
+    setState(() => _isLoadingBanks = true);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+    try {
+      final bounds = await controller.getVisibleRegion();
+      final south = bounds.southwest.latitude;
+      final west = bounds.southwest.longitude;
+      final north = bounds.northeast.latitude;
+      final east = bounds.northeast.longitude;
+      if ((north - south) > 8 || (east - west) > 8) {
+        _showMessage('Приблизьте карту до города, чтобы загрузить отделения банков.');
+        return;
+      }
+
+      final query = '[out:json][timeout:25];('
+          'node["amenity"="bank"]($south,$west,$north,$east);'
+          'way["amenity"="bank"]($south,$west,$north,$east);'
+          'relation["amenity"="bank"]($south,$west,$north,$east);'
+          ');out center tags;';
+      final request = await client.postUrl(
+        Uri.parse('https://overpass-api.de/api/interpreter'),
+      );
+      request.headers.contentType = ContentType(
+        'application',
+        'x-www-form-urlencoded',
+        charset: 'utf-8',
+      );
+      request.headers.set(HttpHeaders.userAgentHeader, 'BAKE-MAPS/0.1 (bank branches map)');
+      request.write('data=${Uri.encodeQueryComponent(query)}');
+      final response = await request.close().timeout(const Duration(seconds: 30));
+      final body = await response.transform(utf8.decoder).join();
+      if (response.statusCode != HttpStatus.ok) {
+        throw HttpException('Сервис отделений: HTTP ${response.statusCode}');
+      }
+
+      final decoded = jsonDecode(body) as Map<String, dynamic>;
+      final elements = decoded['elements'] as List<dynamic>? ?? [];
+      final options = <CircleOptions>[];
+      final details = <Map<String, String>>[];
+      final seen = <String>{};
+      for (final raw in elements) {
+        if (raw is! Map<String, dynamic>) continue;
+        final tags = raw['tags'] as Map<String, dynamic>? ?? {};
+        final name = (tags['name'] ?? tags['brand'] ?? tags['operator'] ?? 'Банк')
+            .toString().trim();
+        final latValue = raw['lat'] ?? (raw['center'] as Map?)?['lat'];
+        final lonValue = raw['lon'] ?? (raw['center'] as Map?)?['lon'];
+        if (latValue is! num || lonValue is! num) continue;
+        final id = '${raw['type']}/${raw['id']}';
+        if (!seen.add(id)) continue;
+
+        final street = tags['addr:street']?.toString().trim();
+        final house = tags['addr:housenumber']?.toString().trim();
+        final city = (tags['addr:city'] ?? tags['addr:place'])?.toString().trim();
+        final fullAddress = tags['addr:full']?.toString().trim();
+        final addressParts = <String>[
+          if (street != null && street.isNotEmpty) street,
+          if (house != null && house.isNotEmpty) house,
+          if (city != null && city.isNotEmpty) city,
+        ];
+        final address = fullAddress != null && fullAddress.isNotEmpty
+            ? fullAddress
+            : addressParts.join(', ');
+        options.add(CircleOptions(
+          geometry: LatLng(latValue.toDouble(), lonValue.toDouble()),
+          circleRadius: 8,
+          circleColor: '#F2C94C',
+          circleStrokeColor: '#11151B',
+          circleStrokeWidth: 2.5,
+        ));
+        details.add({
+          'name': name,
+          'address': address,
+          'coordinates': '${latValue.toStringAsFixed(6)}, ${lonValue.toStringAsFixed(6)}',
+          'source': 'OpenStreetMap',
+        });
+      }
+
+      await controller.clearCircles();
+      _bankDetailsByCircleId.clear();
+      if (options.isNotEmpty) {
+        final circles = await controller.addCircles(
+          options,
+          details.map((item) => Map<String, dynamic>.from(item)).toList(),
+        );
+        for (var i = 0; i < circles.length; i++) {
+          _bankDetailsByCircleId[circles[i].id] = details[i];
+        }
+      }
+      if (mounted) {
+        _showMessage(options.isEmpty
+            ? 'В этой области отделения банков не найдены в OpenStreetMap.'
+            : 'На карте отмечено отделений: ${options.length}. Нажмите на метку для адреса.');
+      }
+    } catch (error) {
+      if (mounted) _showMessage('Не удалось загрузить отделения банков: $error');
+    } finally {
+      client.close(force: true);
+      if (mounted) setState(() => _isLoadingBanks = false);
+    }
+  }
+
+  void _onBankCircleTapped(Circle circle) {
+    final details = _bankDetailsByCircleId[circle.id] ?? circle.data?.map(
+      (key, value) => MapEntry(key, value.toString()),
+    );
+    if (details == null) return;
+    final address = details['address']?.trim() ?? '';
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(details['name'] ?? 'Отделение банка'),
+        content: Text(
+          '${address.isEmpty ? 'Точный адрес не указан в OpenStreetMap.' : address}'
+          '\\nКоординаты: ${details['coordinates'] ?? '—'}'
+          '\\nИсточник: OpenStreetMap',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Закрыть'),
+          ),
+        ],
+      ),
+    );
+  }
+
   String _addressLabel(Map<String, dynamic> feature) {
     final p = feature['properties'] as Map<String, dynamic>? ?? {};
     final parts = [
@@ -139,6 +271,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
 
   void _onMapCreated(MapLibreMapController controller) {
     _mapController = controller;
+    controller.onCircleTapped.add(_onBankCircleTapped);
   }
 
   Future<void> _onStyleLoaded() async {
@@ -452,6 +585,23 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
                           borderSide: const BorderSide(color: Color(0x55F2C94C)),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: FilledButton.tonalIcon(
+                        onPressed: _isLoadingBanks ? null : _loadBankBranches,
+                        icon: _isLoadingBanks
+                            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.account_balance),
+                        label: Text(_isLoadingBanks ? 'Загрузка отделений…' : 'Отделения банков на карте'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xEE11151B),
+                          foregroundColor: const Color(0xFFF2C94C),
                         ),
                       ),
                     ),
