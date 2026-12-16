@@ -111,163 +111,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     }
   }
 
-  Future<void> _loadBankBranches() async {
-    final controller = _mapController;
-    if (controller == null || !_mapLoaded) return;
-    if (_isLoadingBanks) {
-      _bankLoadPending = true;
-      return;
-    }
-
-    setState(() => _isLoadingBanks = true);
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
-    try {
-      final bounds = await controller.getVisibleRegion();
-      final south = bounds.southwest.latitude;
-      final west = bounds.southwest.longitude;
-      final north = bounds.northeast.latitude;
-      final east = bounds.northeast.longitude;
-      if ((north - south) > 8 || (east - west) > 8) return;
-      final boundsKey = [
-        south.toStringAsFixed(3), west.toStringAsFixed(3),
-        north.toStringAsFixed(3), east.toStringAsFixed(3),
-      ].join(':');
-      if (boundsKey == _lastBankBoundsKey) return;
-
-      final query = '[out:json][timeout:25];('
-          'node["amenity"="bank"]($south,$west,$north,$east);'
-          'way["amenity"="bank"]($south,$west,$north,$east);'
-          'relation["amenity"="bank"]($south,$west,$north,$east);'
-          ');out center tags;';
-      final request = await client.postUrl(
-        Uri.parse('https://overpass-api.de/api/interpreter'),
-      );
-      request.headers.contentType = ContentType(
-        'application',
-        'x-www-form-urlencoded',
-        charset: 'utf-8',
-      );
-      request.headers.set(HttpHeaders.userAgentHeader, 'BAKE-MAPS/0.1 (bank branches map)');
-      request.write('data=${Uri.encodeQueryComponent(query)}');
-      final response = await request.close().timeout(const Duration(seconds: 30));
-      final body = await response.transform(utf8.decoder).join();
-      if (response.statusCode != HttpStatus.ok) {
-        throw HttpException('Сервис отделений: HTTP ${response.statusCode}');
-      }
-
-      final decoded = jsonDecode(body) as Map<String, dynamic>;
-      final elements = decoded['elements'] as List<dynamic>? ?? [];
-      final options = <CircleOptions>[];
-      final labelOptions = <SymbolOptions>[];
-      final details = <Map<String, String>>[];
-      final seen = <String>{};
-      for (final raw in elements) {
-        if (raw is! Map<String, dynamic>) continue;
-        final tags = raw['tags'] as Map<String, dynamic>? ?? {};
-        final name = (tags['name'] ?? tags['brand'] ?? tags['operator'] ?? 'Банк')
-            .toString().trim();
-        final latValue = raw['lat'] ?? (raw['center'] as Map?)?['lat'];
-        final lonValue = raw['lon'] ?? (raw['center'] as Map?)?['lon'];
-        if (latValue is! num || lonValue is! num) continue;
-        final latitude = latValue.toDouble();
-        final longitude = lonValue.toDouble();
-        if (latitude < 40.5 || latitude > 55.5 ||
-            longitude < 46.4 || longitude > 87.3) {
-          continue;
-        }
-        final id = '${raw['type']}/${raw['id']}';
-        if (!seen.add(id)) continue;
-
-        final street = tags['addr:street']?.toString().trim();
-        final house = tags['addr:housenumber']?.toString().trim();
-        final city = (tags['addr:city'] ?? tags['addr:place'])?.toString().trim();
-        final fullAddress = tags['addr:full']?.toString().trim();
-        final addressParts = <String>[
-          if (street != null && street.isNotEmpty) street,
-          if (house != null && house.isNotEmpty) house,
-          if (city != null && city.isNotEmpty) city,
-        ];
-        final address = fullAddress != null && fullAddress.isNotEmpty
-            ? fullAddress
-            : addressParts.join(', ');
-        options.add(CircleOptions(
-          geometry: LatLng(latitude, longitude),
-          circleRadius: 7,
-          circleColor: '#F2C94C',
-          circleStrokeColor: '#11151B',
-          circleStrokeWidth: 2,
-        ));
-        final visibleLabel = address.isEmpty ? name : '$name\n$address';
-        labelOptions.add(SymbolOptions(
-          geometry: LatLng(latitude, longitude),
-          textField: visibleLabel,
-          textSize: 11,
-          textColor: '#FFFFFF',
-          textHaloColor: '#11151B',
-          textHaloWidth: 1.8,
-          textAnchor: 'top',
-          textOffset: const Offset(0, 1.15),
-          textMaxWidth: 24,
-        ));
-        details.add({
-          'name': name,
-          'address': address,
-          'coordinates': '${latitude.toStringAsFixed(6)}, ${longitude.toStringAsFixed(6)}',
-          'source': 'OpenStreetMap',
-        });
-      }
-
-      await controller.clearCircles();
-      await controller.clearSymbols();
-      _bankDetailsByCircleId.clear();
-      if (options.isNotEmpty) {
-        final circles = await controller.addCircles(
-          options,
-          details.map((item) => Map<String, dynamic>.from(item)).toList(),
-        );
-        for (var i = 0; i < circles.length; i++) {
-          _bankDetailsByCircleId[circles[i].id] = details[i];
-        }
-        await controller.addSymbols(labelOptions);
-      }
-      _lastBankBoundsKey = boundsKey;
-    } catch (error) {
-      if (mounted) _showMessage('Не удалось загрузить отделения банков: $error');
-    } finally {
-      client.close(force: true);
-      if (mounted) setState(() => _isLoadingBanks = false);
-      if (_bankLoadPending && mounted) {
-        _bankLoadPending = false;
-        _loadBankBranches();
-      }
-    }
-  }
-
-  void _onBankCircleTapped(Circle circle) {
-    final details = _bankDetailsByCircleId[circle.id] ?? circle.data?.map(
-      (key, value) => MapEntry(key, value.toString()),
-    );
-    if (details == null) return;
-    final address = details['address']?.trim() ?? '';
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(details['name'] ?? 'Отделение банка'),
-        content: Text(
-          '${address.isEmpty ? 'Точный адрес не указан в OpenStreetMap.' : address}'
-          '\nКоординаты: ${details['coordinates'] ?? '—'}'
-          '\nИсточник: OpenStreetMap',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Закрыть'),
-          ),
-        ],
-      ),
-    );
-  }
-
   String _addressLabel(Map<String, dynamic> feature) {
     final p = feature['properties'] as Map<String, dynamic>? ?? {};
     final parts = [
@@ -300,15 +143,12 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
 
   void _onMapCreated(MapLibreMapController controller) {
     _mapController = controller;
-    controller.onCircleTapped.add(_onBankCircleTapped);
   }
 
   Future<void> _onStyleLoaded() async {
     await _registerBusStopImage();
     if (mounted) {
       setState(() => _mapLoaded = true);
-      _lastBankBoundsKey = null;
-      _loadBankBranches();
     }
   }
 
@@ -463,6 +303,15 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
 
   void _toggleTheme() { if (!_hasLocalMap || _dayStyleString == null) { _showMessage('Сначала подключите карту BAKE MAPS.'); return; } if (_isNight) { setState(() { _isNight=false; _styleString=_dayStyleString!; _mapLoaded=false; }); return; } final style=jsonDecode(_styleString) as Map<String,dynamic>; for (final item in style['layers'] as List<dynamic>) { final layer=item as Map<String,dynamic>; final p=layer['paint']; if (p is! Map<String,dynamic>) continue; final id=layer['id']; if (id=='background') p['background-color']='#171B20'; if (id=='landcover'||id=='landuse') p['fill-color']='#293036'; if (id=='water') p['fill-color']='#172E3A'; if (id=='building') p['fill-color']='#343A40'; if (id=='roads-casing') p['line-color']='#343A40'; if (id=='roads') p['line-color']=['match',['get','class'],'motorway','#D69A45','trunk','#D19A50','primary','#C98D43','secondary','#B98142','tertiary','#A87943','minor','#8D765A','service','#77736B','#77736B']; if (id=='water-labels'||id=='road-labels'||id=='place-labels'||id=='house-numbers') { p['text-color']='#F4F1E8'; p['text-halo-color']='#252B30'; } } setState(() { _isNight=true; _styleString=jsonEncode(style); _mapLoaded=false; }); }
 
+  void _clearAddressSearch() {
+    _searchController.clear();
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _addressResults = [];
+      _isSearchingAddress = false;
+    });
+  }
+
   void _showMessage(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -522,7 +371,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
             scrollGesturesEnabled: true,
             onMapCreated: _onMapCreated,
             onStyleLoadedCallback: _onStyleLoaded,
-            onCameraIdle: _loadBankBranches,
           ),
           SafeArea(
             child: Padding(
@@ -595,17 +443,29 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
                       controller: _searchController,
                       textInputAction: TextInputAction.search,
                       onSubmitted: (_) => _searchAddress(),
+                      onChanged: (_) => setState(() {}),
                       style: const TextStyle(color: Colors.white),
                       decoration: InputDecoration(
                         hintText: 'Адрес, микрорайон, дом',
                         hintStyle: const TextStyle(color: Colors.white60),
                         prefixIcon: const Icon(Icons.search, color: Color(0xFFF2C94C)),
-                        suffixIcon: IconButton(
-                          tooltip: 'Найти адрес',
-                          onPressed: _isSearchingAddress ? null : _searchAddress,
-                          icon: _isSearchingAddress
-                              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                              : const Icon(Icons.arrow_forward, color: Color(0xFFF2C94C)),
+                        suffixIcon: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_searchController.text.isNotEmpty || _addressResults.isNotEmpty)
+                              IconButton(
+                                tooltip: 'Очистить поиск',
+                                onPressed: _clearAddressSearch,
+                                icon: const Icon(Icons.close, color: Colors.white70),
+                              ),
+                            IconButton(
+                              tooltip: 'Найти адрес',
+                              onPressed: _isSearchingAddress ? null : _searchAddress,
+                              icon: _isSearchingAddress
+                                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                                  : const Icon(Icons.arrow_forward, color: Color(0xFFF2C94C)),
+                            ),
+                          ],
                         ),
                         filled: true,
                         fillColor: Colors.transparent,
