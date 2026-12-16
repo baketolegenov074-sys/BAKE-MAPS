@@ -52,6 +52,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
   bool _mapLoaded = false;
   bool _isImporting = false;
   bool _hasLocalMap = false;
+  bool _isNight = false;
+  String? _dayStyleString;
 
   void _onMapCreated(MapLibreMapController controller) {
     _mapController = controller;
@@ -98,6 +100,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     if (!mounted) return;
     setState(() {
       _styleString = jsonEncode(style);
+      _dayStyleString = _styleString;
       _hasLocalMap = true;
       _mapLoaded = false;
     });
@@ -155,6 +158,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
       if (mounted) setState(() => _isImporting = false);
     }
   }
+
+  void _toggleTheme() { if (!_hasLocalMap || _dayStyleString == null) { _showMessage('Сначала подключите карту BAKE MAPS.'); return; } if (_isNight) { setState(() { _isNight=false; _styleString=_dayStyleString!; _mapLoaded=false; }); return; } final style=jsonDecode(_styleString) as Map<String,dynamic>; for (final item in style['layers'] as List<dynamic>) { final layer=item as Map<String,dynamic>; final p=layer['paint']; if (p is! Map<String,dynamic>) continue; final id=layer['id']; if (id=='background') p['background-color']='#171B20'; if (id=='landcover'||id=='landuse') p['fill-color']='#293036'; if (id=='water') p['fill-color']='#172E3A'; if (id=='building') p['fill-color']='#343A40'; if (id=='roads-casing') p['line-color']='#343A40'; if (id=='roads') p['line-color']=['match',['get','class'],'motorway','#D69A45','trunk','#D19A50','primary','#C98D43','secondary','#B98142','tertiary','#A87943','minor','#8D765A','service','#77736B','#77736B']; if (id=='water-labels'||id=='road-labels'||id=='place-labels'||id=='house-numbers') { p['text-color']='#F4F1E8'; p['text-halo-color']='#252B30'; } } setState(() { _isNight=true; _styleString=jsonEncode(style); _mapLoaded=false; }); }
 
   void _showMessage(String message) {
     if (!mounted) return;
@@ -260,6 +265,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
                   _MapControl(icon: Icons.remove, onPressed: _zoomOut),
                   const SizedBox(width: 8),
                   _MapControl(icon: Icons.public, onPressed: _resetView),
+                  const SizedBox(width: 8),
+                  _MapControl(icon: _isNight ? Icons.light_mode : Icons.dark_mode, onPressed: _toggleTheme),
                 ],
               ),
             ),
