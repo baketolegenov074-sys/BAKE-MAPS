@@ -462,7 +462,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
                         shrinkWrap: true,
                         padding: EdgeInsets.zero,
                         itemCount: _addressResults.length,
-                        separatorBuilder: (_, __) => const Divider(height: 1, color: Colors.white12),
+                        separatorBuilder: (_, _) => const Divider(height: 1, color: Colors.white12),
                         itemBuilder: (context, index) {
                           final feature = _addressResults[index];
                           return ListTile(
