@@ -202,6 +202,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
             ),
             minMaxZoomPreference: const MinMaxZoomPreference(2, 19),
             compassEnabled: true,
+            attributionEnabled: false,
             rotateGesturesEnabled: true,
             tiltGesturesEnabled: true,
             zoomGesturesEnabled: true,
@@ -265,10 +266,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
           ),
           Positioned(
             left: 12,
-            bottom: 12,
+            bottom: 76,
             child: SafeArea(
               child: Opacity(
-                opacity: 0.76,
+                opacity: 0.70,
                 child: SvgPicture.asset(
                   'assets/branding/bake-maps-logo.svg',
                   width: 112,
@@ -279,29 +280,42 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
             ),
           ),
           Positioned(
-            right: 16,
-            bottom: 88,
+            right: 12,
+            bottom: 18,
             child: SafeArea(
-              child: FloatingActionButton.small(
-                heroTag: 'map-attribution',
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (context) => AlertDialog(
-                    title: const Text('Источники карты'),
-                    content: const Text(
-                      '© OpenStreetMap contributors\\n© OpenMapTiles\\nДанные OSM распространяются на условиях ODbL.',
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: const Text('Закрыть'),
+              child: Opacity(
+                opacity: 0.62,
+                child: Material(
+                  color: Colors.transparent,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => showDialog<void>(
+                      context: context,
+                      builder: (context) => AlertDialog(
+                        title: const Text('Источники карты'),
+                        content: const Text(
+                          '© OpenStreetMap contributors\\n© OpenMapTiles\\nДанные OSM распространяются на условиях ODbL.',
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.of(context).pop(),
+                            child: const Text('Закрыть'),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
+                    child: const SizedBox(
+                      width: 32,
+                      height: 32,
+                      child: Icon(
+                        Icons.info_outline,
+                        size: 21,
+                        color: Colors.white,
+                      ),
+                    ),
                   ),
                 ),
-                backgroundColor: const Color(0xEE11151B),
-                foregroundColor: const Color(0xFFF2C94C),
-                child: const Icon(Icons.info_outline),
               ),
             ),
           ),
