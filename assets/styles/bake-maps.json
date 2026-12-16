@@ -38,11 +38,18 @@
       "paint": {
         "fill-color": [
           "match",
-          ["get", "class"],
-          "park", "#DCE8D5",
-          "grass", "#E3EBD9",
-          "wood", "#D6E2D0",
-          "residential", "#ECEAE3",
+          [
+            "get",
+            "class"
+          ],
+          "park",
+          "#DCE8D5",
+          "grass",
+          "#E3EBD9",
+          "wood",
+          "#D6E2D0",
+          "residential",
+          "#ECEAE3",
           "#E8E7DF"
         ],
         "fill-opacity": 0.78
@@ -78,11 +85,18 @@
         "line-color": "#D1CEC5",
         "line-width": [
           "interpolate",
-          ["linear"],
-          ["zoom"],
-          5, 0.4,
-          12, 2.4,
-          16, 7
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          5,
+          0.4,
+          12,
+          2.4,
+          16,
+          7
         ]
       }
     },
@@ -94,40 +108,230 @@
       "paint": {
         "line-color": [
           "match",
-          ["get", "class"],
-          "motorway", "#E8C77B",
-          "trunk", "#EBD29A",
-          "primary", "#F1DDB1",
-          "secondary", "#FFFDF7",
-          "tertiary", "#FFFDF8",
-          "minor", "#FFFFFF",
-          "service", "#F7F5EF",
+          [
+            "get",
+            "class"
+          ],
+          "motorway",
+          "#E8C77B",
+          "trunk",
+          "#EBD29A",
+          "primary",
+          "#F1DDB1",
+          "secondary",
+          "#FFFDF7",
+          "tertiary",
+          "#FFFDF8",
+          "minor",
+          "#FFFFFF",
+          "service",
+          "#F7F5EF",
           "#D9D7D0"
         ],
         "line-width": [
           "interpolate",
-          ["linear"],
-          ["zoom"],
-          5, [
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          5,
+          [
             "match",
-            ["get", "class"],
-            "motorway", 1.1,
-            "trunk", 0.9,
-            "primary", 0.7,
+            [
+              "get",
+              "class"
+            ],
+            "motorway",
+            1.1,
+            "trunk",
+            0.9,
+            "primary",
+            0.7,
             0.35
           ],
-          12, [
+          12,
+          [
             "match",
-            ["get", "class"],
-            "motorway", 5.5,
-            "trunk", 4.8,
-            "primary", 4,
-            "secondary", 3.2,
-            "tertiary", 2.6,
+            [
+              "get",
+              "class"
+            ],
+            "motorway",
+            5.5,
+            "trunk",
+            4.8,
+            "primary",
+            4,
+            "secondary",
+            3.2,
+            "tertiary",
+            2.6,
             1.8
           ]
         ]
       }
+    },
+    {
+      "id": "water-labels",
+      "type": "symbol",
+      "source": "bake-kazakhstan",
+      "source-layer": "water_name",
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name"
+          ],
+          [
+            "get",
+            "name:latin"
+          ]
+        ],
+        "text-font": [
+          "Open Sans Regular"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          6,
+          10,
+          12,
+          13,
+          16,
+          15
+        ],
+        "text-max-width": 8,
+        "text-letter-spacing": 0.02
+      },
+      "paint": {
+        "text-color": "#557F91",
+        "text-halo-color": "#F2F0EA",
+        "text-halo-width": 1.2
+      }
+    },
+    {
+      "id": "road-labels",
+      "type": "symbol",
+      "source": "bake-kazakhstan",
+      "source-layer": "transportation_name",
+      "minzoom": 11,
+      "layout": {
+        "symbol-placement": "line",
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name"
+          ],
+          [
+            "get",
+            "name:latin"
+          ]
+        ],
+        "text-font": [
+          "Open Sans Regular"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          11,
+          9,
+          15,
+          12,
+          17,
+          13
+        ],
+        "text-max-angle": 30,
+        "text-padding": 2
+      },
+      "paint": {
+        "text-color": "#68665F",
+        "text-halo-color": "#FFFDF8",
+        "text-halo-width": 1.5
+      }
+    },
+    {
+      "id": "place-labels",
+      "type": "symbol",
+      "source": "bake-kazakhstan",
+      "source-layer": "place",
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name"
+          ],
+          [
+            "get",
+            "name:latin"
+          ]
+        ],
+        "text-font": [
+          "Open Sans Regular"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          3,
+          10,
+          7,
+          13,
+          11,
+          15,
+          15,
+          17
+        ],
+        "text-max-width": 9,
+        "text-anchor": "center",
+        "text-offset": [
+          0,
+          0.5
+        ],
+        "text-optional": true
+      },
+      "paint": {
+        "text-color": [
+          "case",
+          [
+            "in",
+            [
+              "get",
+              "class"
+            ],
+            [
+              "literal",
+              [
+                "city",
+                "town"
+              ]
+            ]
+          ],
+          "#343B39",
+          "#66665F"
+        ],
+        "text-halo-color": "#F2F0EA",
+        "text-halo-width": 1.6
+      }
     }
-  ]
+  ],
+  "glyphs": "https://fonts.openmaptiles.org/{fontstack}/{range}.pbf"
 }
