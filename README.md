@@ -15,7 +15,7 @@ Independent map platform for all of Kazakhstan.
 - First provisional BAKE MAPS vector style (palette remains subject to owner feedback).
 
 ## Temporary prototype map source
-The first screen currently uses the public MapLibre demo style only to bring up the map client. This is a development placeholder, not a production tile dependency. It will be replaced by BAKE-hosted vector tiles and the BAKE map style.
+The app now includes an in-app import action for a locally stored `kazakhstan.pmtiles` file. On Android, extract the downloaded ZIP first, open BAKE MAPS, and select the `.pmtiles` file. The app copies it into its private storage and loads the bundled BAKE vector style. The public demo style remains the fallback until a local archive is imported.
 
 ## Geodata and vector tiles
 - [Kazakhstan OSM import pipeline](docs/GEODATA_PIPELINE.md)
