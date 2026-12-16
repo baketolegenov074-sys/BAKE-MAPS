@@ -1,5 +1,11 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
+import 'package:path_provider/path_provider.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -38,9 +44,13 @@ class KazakhstanMapScreen extends StatefulWidget {
 class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
   static const String _developmentStyleUrl =
       'https://demotiles.maplibre.org/style.json';
+  static const String _mapFileName = 'kazakhstan.pmtiles';
 
   MapLibreMapController? _mapController;
+  String _styleString = _developmentStyleUrl;
   bool _mapLoaded = false;
+  bool _isImporting = false;
+  bool _hasLocalMap = false;
 
   void _onMapCreated(MapLibreMapController controller) {
     _mapController = controller;
@@ -50,6 +60,90 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     if (mounted) {
       setState(() => _mapLoaded = true);
     }
+  }
+
+  Future<void> _loadLocalMapIfPresent() async {
+    try {
+      final directory = await getApplicationDocumentsDirectory();
+      final mapFile = File('${directory.path}/BAKE_MAPS/$_mapFileName');
+      if (await mapFile.exists() && await mapFile.length() > 0) {
+        await _applyLocalMap(mapFile);
+      }
+    } catch (_) {
+      // Keep the development map available if local storage cannot be read.
+    }
+  }
+
+  Future<void> _applyLocalMap(File mapFile) async {
+    final styleText = await rootBundle.loadString(
+      'assets/styles/bake-maps.json',
+    );
+    final style = jsonDecode(styleText) as Map<String, dynamic>;
+    final sources = style['sources'] as Map<String, dynamic>;
+    final source = sources['bake-kazakhstan'] as Map<String, dynamic>;
+    source['url'] = 'pmtiles://${Uri.file(mapFile.path)}';
+
+    if (!mounted) return;
+    setState(() {
+      _styleString = jsonEncode(style);
+      _hasLocalMap = true;
+      _mapLoaded = false;
+    });
+  }
+
+  Future<void> _importMap() async {
+    if (_isImporting) return;
+
+    final selectedFiles = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['pmtiles'],
+    );
+    if (selectedFiles == null || selectedFiles.isEmpty) return;
+
+    final selectedPath = selectedFiles.first.path;
+    if (selectedPath == null) {
+      _showMessage('Не удалось открыть выбранный файл.');
+      return;
+    }
+
+    setState(() => _isImporting = true);
+    try {
+      final source = File(selectedPath);
+      if (!await source.exists()) {
+        throw const FileSystemException('Файл не найден.');
+      }
+
+      final handle = await source.open();
+      final magic = await handle.read(7);
+      await handle.close();
+      if (ascii.decode(magic, allowInvalid: true) != 'PMTiles') {
+        throw const FormatException(
+          'Это не PMTiles. Сначала распакуйте ZIP-архив.',
+        );
+      }
+
+      final directory = await getApplicationDocumentsDirectory();
+      final mapDirectory = Directory('${directory.path}/BAKE_MAPS');
+      await mapDirectory.create(recursive: true);
+      final destination = File('${mapDirectory.path}/$_mapFileName');
+      if (await destination.exists()) {
+        await destination.delete();
+      }
+      await source.openRead().pipe(destination.openWrite());
+      await _applyLocalMap(destination);
+      _showMessage('Карта Казахстана подключена.');
+    } catch (error) {
+      _showMessage('Не удалось подключить карту: $error');
+    } finally {
+      if (mounted) setState(() => _isImporting = false);
+    }
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
   }
 
   Future<void> _zoomIn() async {
@@ -72,12 +166,19 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    _loadLocalMapIfPresent();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: Stack(
         children: [
           MapLibreMap(
-            styleString: _developmentStyleUrl,
+            key: ValueKey(_styleString),
+            styleString: _styleString,
             initialCameraPosition: const CameraPosition(
               target: LatLng(48.0196, 66.9237),
               zoom: 4.1,
@@ -136,20 +237,11 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
                     ),
                   ),
                   const Spacer(),
-                  _MapControl(
-                    icon: Icons.add,
-                    onPressed: _zoomIn,
-                  ),
+                  _MapControl(icon: Icons.add, onPressed: _zoomIn),
                   const SizedBox(width: 8),
-                  _MapControl(
-                    icon: Icons.remove,
-                    onPressed: _zoomOut,
-                  ),
+                  _MapControl(icon: Icons.remove, onPressed: _zoomOut),
                   const SizedBox(width: 8),
-                  _MapControl(
-                    icon: Icons.public,
-                    onPressed: _resetView,
-                  ),
+                  _MapControl(icon: Icons.public, onPressed: _resetView),
                 ],
               ),
             ),
@@ -164,18 +256,39 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
                   borderRadius: BorderRadius.circular(7),
                 ),
                 child: const Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 6,
-                  ),
+                  padding: EdgeInsets.symmetric(horizontal: 9, vertical: 6),
                   child: Text(
-                    '© OpenStreetMap contributors',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                    ),
+                    '© OpenStreetMap contributors · © OpenMapTiles',
+                    style: TextStyle(color: Colors.white, fontSize: 10),
                   ),
                 ),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 16,
+            bottom: 16,
+            child: SafeArea(
+              child: FloatingActionButton.extended(
+                heroTag: 'import-kazakhstan-map',
+                onPressed: _isImporting ? null : _importMap,
+                backgroundColor: const Color(0xFFF2C94C),
+                foregroundColor: const Color(0xFF11151B),
+                icon: _isImporting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Color(0xFF11151B),
+                        ),
+                      )
+                    : Icon(_hasLocalMap ? Icons.check_circle : Icons.folder_open),
+                label: Text(_isImporting
+                    ? 'Подключение…'
+                    : _hasLocalMap
+                        ? 'Карта подключена'
+                        : 'Подключить карту'),
               ),
             ),
           ),
