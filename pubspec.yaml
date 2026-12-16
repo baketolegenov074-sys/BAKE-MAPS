@@ -19,6 +19,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
@@ -26,3 +27,9 @@ flutter:
     - assets/styles/bake-maps.json
     - assets/branding/bake-maps-logo.svg
     - data/import/osm-shymkent-traffic.geojson
+
+flutter_launcher_icons:
+  android: true
+  image_path: assets/branding/bake-maps-app-icon.png
+  adaptive_icon_background: "#101216"
+  adaptive_icon_foreground: assets/branding/bake-maps-app-icon.png

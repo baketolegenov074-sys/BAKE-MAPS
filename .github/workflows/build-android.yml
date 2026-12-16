@@ -59,6 +59,12 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Generate BAKE MAPS launcher icons
+        run: |
+          python3 -m pip install --disable-pip-version-check cairosvg
+          python3 -c "import cairosvg; cairosvg.svg2png(url='assets/branding/bake-maps-app-icon.svg', write_to='assets/branding/bake-maps-app-icon.png', output_width=1024, output_height=1024)"
+          dart run flutter_launcher_icons
+
       - name: Import Shymkent traffic data (review-only)
         run: |
           python3 tools/import_osm_shymkent_traffic.py || true
