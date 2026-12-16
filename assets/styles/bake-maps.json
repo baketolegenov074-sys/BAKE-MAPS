@@ -50,16 +50,20 @@
             "class"
           ],
           "park",
-          "#DCE8D5",
+          "#C9E3B8",
+          "garden",
+          "#CBE5B5",
           "grass",
-          "#E3EBD9",
+          "#D6EBC7",
           "wood",
-          "#D6E2D0",
+          "#BBD9AE",
+          "school",
+          "#F2DDA0",
           "residential",
           "#ECEAE3",
           "#E8E7DF"
         ],
-        "fill-opacity": 0.78
+        "fill-opacity": 0.86
       }
     },
     {
@@ -337,6 +341,521 @@
         ],
         "text-halo-color": "#F2F0EA",
         "text-halo-width": 1.6
+      }
+    },
+    {
+      "id": "school-area-highlight",
+      "type": "fill",
+      "source": "bake-kazakhstan",
+      "source-layer": "landuse",
+      "minzoom": 14.5,
+      "filter": [
+        "==",
+        [
+          "get",
+          "class"
+        ],
+        "school"
+      ],
+      "paint": {
+        "fill-color": "#F2D58A",
+        "fill-opacity": 0.34,
+        "fill-outline-color": "#D9B75D"
+      }
+    },
+    {
+      "id": "poi-park-labels",
+      "type": "symbol",
+      "source": "bake-kazakhstan",
+      "source-layer": "poi",
+      "minzoom": 13.5,
+      "filter": [
+        "in",
+        [
+          "get",
+          "class"
+        ],
+        [
+          "literal",
+          [
+            "park",
+            "garden",
+            "grass",
+            "wood"
+          ]
+        ]
+      ],
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name"
+          ],
+          [
+            "get",
+            "name:ru"
+          ],
+          [
+            "get",
+            "name:kk"
+          ],
+          [
+            "get",
+            "name:latin"
+          ]
+        ],
+        "text-font": [
+          "Open Sans Semibold"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          13.5,
+          11,
+          17,
+          15
+        ],
+        "text-max-width": 12,
+        "text-anchor": "top",
+        "text-offset": [
+          0,
+          0.45
+        ],
+        "text-optional": true
+      },
+      "paint": {
+        "text-color": "#285B35",
+        "text-halo-color": "#F4F2E8",
+        "text-halo-width": 1.7
+      }
+    },
+    {
+      "id": "poi-school-labels",
+      "type": "symbol",
+      "source": "bake-kazakhstan",
+      "source-layer": "poi",
+      "minzoom": 14.5,
+      "filter": [
+        "in",
+        [
+          "get",
+          "class"
+        ],
+        [
+          "literal",
+          [
+            "school",
+            "college",
+            "university",
+            "kindergarten"
+          ]
+        ]
+      ],
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name"
+          ],
+          [
+            "get",
+            "name:ru"
+          ],
+          [
+            "get",
+            "name:kk"
+          ],
+          [
+            "get",
+            "name:latin"
+          ],
+          [
+            "get",
+            "ref"
+          ]
+        ],
+        "text-font": [
+          "Open Sans Semibold"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          14.5,
+          11,
+          17,
+          14
+        ],
+        "text-max-width": 10,
+        "text-anchor": "top",
+        "text-offset": [
+          0,
+          0.55
+        ],
+        "text-optional": true
+      },
+      "paint": {
+        "text-color": "#624A1D",
+        "text-halo-color": "#FFF8E8",
+        "text-halo-width": 1.8
+      }
+    },
+    {
+      "id": "poi-medical-icons",
+      "type": "symbol",
+      "source": "bake-kazakhstan",
+      "source-layer": "poi",
+      "minzoom": 14,
+      "filter": [
+        "in",
+        [
+          "get",
+          "class"
+        ],
+        [
+          "literal",
+          [
+            "hospital",
+            "clinic",
+            "doctors",
+            "pharmacy"
+          ]
+        ]
+      ],
+      "layout": {
+        "text-field": "✚",
+        "text-font": [
+          "Open Sans Bold"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          14,
+          17,
+          18,
+          23
+        ],
+        "text-allow-overlap": false,
+        "text-ignore-placement": false
+      },
+      "paint": {
+        "text-color": "#D92735",
+        "text-halo-color": "#FFFFFF",
+        "text-halo-width": 1.5
+      }
+    },
+    {
+      "id": "poi-medical-labels",
+      "type": "symbol",
+      "source": "bake-kazakhstan",
+      "source-layer": "poi",
+      "minzoom": 14,
+      "filter": [
+        "in",
+        [
+          "get",
+          "class"
+        ],
+        [
+          "literal",
+          [
+            "hospital",
+            "clinic",
+            "doctors",
+            "pharmacy"
+          ]
+        ]
+      ],
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name"
+          ],
+          [
+            "get",
+            "name:ru"
+          ],
+          [
+            "get",
+            "name:kk"
+          ],
+          [
+            "get",
+            "name:latin"
+          ]
+        ],
+        "text-font": [
+          "Open Sans Semibold"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          14,
+          10.5,
+          17,
+          14
+        ],
+        "text-max-width": 11,
+        "text-anchor": "top",
+        "text-offset": [
+          0,
+          0.75
+        ],
+        "text-optional": true
+      },
+      "paint": {
+        "text-color": "#A51F2B",
+        "text-halo-color": "#FFFFFF",
+        "text-halo-width": 1.8
+      }
+    },
+    {
+      "id": "poi-fuel-icons",
+      "type": "symbol",
+      "source": "bake-kazakhstan",
+      "source-layer": "poi",
+      "minzoom": 14,
+      "filter": [
+        "==",
+        [
+          "get",
+          "class"
+        ],
+        "fuel"
+      ],
+      "layout": {
+        "text-field": "⛽",
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          14,
+          16,
+          18,
+          22
+        ],
+        "text-allow-overlap": false
+      },
+      "paint": {
+        "text-color": "#176DB2",
+        "text-halo-color": "#FFFFFF",
+        "text-halo-width": 1.2
+      }
+    },
+    {
+      "id": "poi-fuel-labels",
+      "type": "symbol",
+      "source": "bake-kazakhstan",
+      "source-layer": "poi",
+      "minzoom": 14,
+      "filter": [
+        "==",
+        [
+          "get",
+          "class"
+        ],
+        "fuel"
+      ],
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name"
+          ],
+          [
+            "get",
+            "name:ru"
+          ],
+          [
+            "get",
+            "name:kk"
+          ],
+          [
+            "get",
+            "name:latin"
+          ]
+        ],
+        "text-font": [
+          "Open Sans Semibold"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          14,
+          10.5,
+          17,
+          14
+        ],
+        "text-max-width": 10,
+        "text-anchor": "top",
+        "text-offset": [
+          0,
+          0.7
+        ],
+        "text-optional": true
+      },
+      "paint": {
+        "text-color": "#24527A",
+        "text-halo-color": "#FFFFFF",
+        "text-halo-width": 1.7
+      }
+    },
+    {
+      "id": "poi-city-destinations",
+      "type": "symbol",
+      "source": "bake-kazakhstan",
+      "source-layer": "poi",
+      "minzoom": 14,
+      "filter": [
+        "in",
+        [
+          "get",
+          "class"
+        ],
+        [
+          "literal",
+          [
+            "supermarket",
+            "mall",
+            "marketplace",
+            "department_store",
+            "place_of_worship",
+            "railway",
+            "station",
+            "bus_station"
+          ]
+        ]
+      ],
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name"
+          ],
+          [
+            "get",
+            "name:ru"
+          ],
+          [
+            "get",
+            "name:kk"
+          ],
+          [
+            "get",
+            "name:latin"
+          ]
+        ],
+        "text-font": [
+          "Open Sans Semibold"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          14,
+          10.5,
+          17,
+          14
+        ],
+        "text-max-width": 12,
+        "text-anchor": "top",
+        "text-offset": [
+          0,
+          0.55
+        ],
+        "text-optional": true
+      },
+      "paint": {
+        "text-color": "#48433B",
+        "text-halo-color": "#FFFDF7",
+        "text-halo-width": 1.7
+      }
+    },
+    {
+      "id": "poi-major-destination-markers",
+      "type": "symbol",
+      "source": "bake-kazakhstan",
+      "source-layer": "poi",
+      "minzoom": 13.5,
+      "filter": [
+        "in",
+        [
+          "get",
+          "class"
+        ],
+        [
+          "literal",
+          [
+            "mall",
+            "marketplace",
+            "railway",
+            "station",
+            "bus_station"
+          ]
+        ]
+      ],
+      "layout": {
+        "text-field": "●",
+        "text-font": [
+          "Open Sans Bold"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          13.5,
+          8,
+          17,
+          12
+        ],
+        "text-allow-overlap": false
+      },
+      "paint": {
+        "text-color": "#C17A28",
+        "text-halo-color": "#FFFFFF",
+        "text-halo-width": 1.2
       }
     },
     {
