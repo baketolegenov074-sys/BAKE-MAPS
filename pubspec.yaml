@@ -13,6 +13,7 @@ dependencies:
   maplibre_gl: ^0.28.1
   file_picker: ^13.6.3
   path_provider: ^2.1.6
+  flutter_svg: ^2.2.3
 
 dev_dependencies:
   flutter_test:
@@ -23,3 +24,5 @@ flutter:
   uses-material-design: true
   assets:
     - assets/styles/bake-maps.json
+    - assets/branding/bake-maps-logo.svg
+    - data/import/osm-shymkent-traffic.geojson
