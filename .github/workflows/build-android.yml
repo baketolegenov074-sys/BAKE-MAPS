@@ -40,21 +40,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for attempt in 1 2 3; do
-            echo "Installing NDK 28.2.13676358 (attempt $attempt/3)"
-            set +o pipefail
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358"
-            install_status=$?
-            set -o pipefail
-            if [ "$install_status" -eq 0 ]; then
-              break
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          NDK_VERSION="28.2.13676358"
+          for attempt in 1 2 3 4; do
+            echo "Installing NDK $NDK_VERSION (attempt $attempt/4)"
+            if (set +o pipefail; yes | "$SDKMANAGER" --install "ndk;$NDK_VERSION"); then
+              echo "NDK $NDK_VERSION installed"
+              exit 0
             fi
-            if [ "$attempt" -eq 3 ]; then
-              echo "NDK installation failed after 3 attempts"
-              exit 1
+
+            echo "NDK download failed; cleaning incomplete package before retry"
+            rm -rf "$ANDROID_HOME/ndk/$NDK_VERSION" "$ANDROID_HOME/.temp"
+            if [ "$attempt" -lt 4 ]; then
+              sleep $((attempt * 20))
             fi
-            sleep 15
           done
+          echo "NDK installation failed after 4 attempts"
+          exit 1
 
       - name: Install dependencies
         run: flutter pub get
