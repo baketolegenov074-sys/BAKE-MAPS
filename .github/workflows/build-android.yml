@@ -36,6 +36,22 @@ jobs:
           flutter create --platforms=android --project-name bake_maps --org com.bakemaps .
           rm -f test/widget_test.dart
 
+      - name: Install Android NDK with retry
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            echo "Installing NDK 28.2.13676358 (attempt $attempt/3)"
+            if yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "NDK installation failed after 3 attempts"
+              exit 1
+            fi
+            sleep 15
+          done
+
       - name: Install dependencies
         run: flutter pub get
 
