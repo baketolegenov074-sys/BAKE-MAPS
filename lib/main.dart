@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -51,6 +52,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
   bool _mapLoaded = false;
   bool _isImporting = false;
   bool _hasLocalMap = false;
+  bool _trafficDataLoaded = false;
 
   void _onMapCreated(MapLibreMapController controller) {
     _mapController = controller;
@@ -82,6 +84,19 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     final sources = style['sources'] as Map<String, dynamic>;
     final source = sources['bake-kazakhstan'] as Map<String, dynamic>;
     source['url'] = 'pmtiles://${Uri.file(mapFile.path)}';
+    try {
+      final trafficText = await rootBundle.loadString(
+        'data/import/osm-shymkent-traffic.geojson',
+      );
+      final traffic = jsonDecode(trafficText) as Map<String, dynamic>;
+      final features = traffic['features'];
+      if (features is List && features.isNotEmpty) {
+        (sources['bake-shymkent-traffic'] as Map<String, dynamic>)['data'] = traffic;
+        _trafficDataLoaded = true;
+      }
+    } catch (_) {
+      _trafficDataLoaded = false;
+    }
 
     if (!mounted) return;
     setState(() {
@@ -255,18 +270,41 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
             left: 12,
             bottom: 12,
             child: SafeArea(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: const Color(0xDD11151B),
-                  borderRadius: BorderRadius.circular(7),
+              child: Opacity(
+                opacity: 0.76,
+                child: SvgPicture.asset(
+                  'assets/branding/bake-maps-logo.svg',
+                  width: 112,
+                  height: 36,
+                  fit: BoxFit.contain,
                 ),
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-                  child: Text(
-                    '© OpenStreetMap contributors · © OpenMapTiles',
-                    style: TextStyle(color: Colors.white, fontSize: 10),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 16,
+            bottom: 88,
+            child: SafeArea(
+              child: FloatingActionButton.small(
+                heroTag: 'map-attribution',
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (context) => AlertDialog(
+                    title: const Text('Источники карты'),
+                    content: const Text(
+                      '© OpenStreetMap contributors\\n© OpenMapTiles\\nДанные OSM распространяются на условиях ODbL.',
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text('Закрыть'),
+                      ),
+                    ],
                   ),
                 ),
+                backgroundColor: const Color(0xEE11151B),
+                foregroundColor: const Color(0xFFF2C94C),
+                child: const Icon(Icons.info_outline),
               ),
             ),
           ),
