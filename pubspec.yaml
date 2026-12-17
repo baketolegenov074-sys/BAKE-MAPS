@@ -28,6 +28,7 @@ flutter:
     - assets/styles/bake-maps.json
     - assets/branding/bake-maps-logo.svg
     - data/import/osm-shymkent-traffic.geojson
+    - data/import/osm-neighborhood-labels.geojson
 
 flutter_launcher_icons:
   android: true
