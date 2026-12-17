@@ -76,7 +76,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
       .replaceAll('№', ' ')
       .replaceAll(RegExp(r'[^а-яa-z0-9/]+'), ' ')
       .trim()
-      .replaceAll(RegExp(r'\\s+'), ' ');
+      .replaceAll(RegExp(r'\s+'), ' ');
 
   List<Map<String, dynamic>> _localAddressResults(String query) {
     final normalized = _normalizeLocalQuery(query);
@@ -89,7 +89,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     final results = <Map<String, dynamic>>[];
 
     if (hasKostanay) {
-      final number = RegExp(r'\\b(\\d{1,3}(?:/\\d+)?)\\b').firstMatch(normalized)?.group(1);
+      final number = RegExp(r'\b(\d{1,3}(?:/\d+)?)\b').firstMatch(normalized)?.group(1);
       final label = number == null ? 'ул. Костанай, Достык-2, ж/м Акжайык' : 'ул. Костанай, $number, Достык-2, ж/м Акжайык';
       final coordinates = _kostanayStreetCoordinates[1];
       results.add({
