@@ -45,6 +45,63 @@ jobs:
           MAX_ZOOM: "15"
         run: bash scripts/build-kazakhstan-tiles.sh
 
+      - name: Diagnose Shymkent neighborhood features in PMTiles
+        run: |
+          python3 -m pip install --quiet pmtiles mapbox-vector-tile
+          python3 - <<'PY'
+          import math
+          from pathlib import Path
+          from pmtiles.reader import MmapSource, Reader
+          import mapbox_vector_tile
+
+          archive = Path("data/tiles/kazakhstan.pmtiles")
+          lat, lon = 42.3417, 69.5901
+          radius = 0.12
+
+          def tile_xy(latitude, longitude, zoom):
+              n = 2 ** zoom
+              x = int((longitude + 180.0) / 360.0 * n)
+              lat_rad = math.radians(latitude)
+              y = int((1.0 - math.asinh(math.tan(lat_rad)) / math.pi) / 2.0 * n)
+              return x, y
+
+          found = set()
+          counts = {}
+          with archive.open("rb") as file:
+              reader = Reader(MmapSource(file))
+              for zoom in range(8, 16):
+                  x0, y1 = tile_xy(lat - radius, lon - radius, zoom)
+                  x1, y0 = tile_xy(lat + radius, lon + radius, zoom)
+                  for x in range(min(x0, x1), max(x0, x1) + 1):
+                      for y in range(min(y0, y1), max(y0, y1) + 1):
+                          raw = reader.get(zoom, x, y)
+                          if not raw:
+                              continue
+                          decoded = mapbox_vector_tile.decode(raw)
+                          for layer_name in ("place", "landuse", "boundary"):
+                              layer = decoded.get(layer_name)
+                              if not layer:
+                                  continue
+                              for feature in layer.get("features", []):
+                                  props = feature.get("properties", {})
+                                  cls = str(props.get("class", ""))
+                                  names = [props.get(k) for k in
+                                           ("name", "name:ru", "name:kk", "name:en")]
+                                  name = next((str(v) for v in names if v), "")
+                                  if name and (layer_name != "boundary" or cls in
+                                               ("administrative", "place")):
+                                      found.add((layer_name, cls, name))
+                                      counts[(layer_name, cls)] = counts.get((layer_name, cls), 0) + 1
+
+          print("SHYMKENT_NEIGHBORHOOD_DIAGNOSTIC")
+          print("layers/classes:", sorted((layer, cls, count)
+                                           for (layer, cls), count in counts.items()))
+          print("named_features:")
+          for layer, cls, name in sorted(found):
+              print(f"{layer}\t{cls}\t{name}")
+          print("unique_named_features:", len(found))
+          PY
+
       - name: Upload Kazakhstan PMTiles archive
         uses: actions/upload-artifact@v4
         with:
