@@ -2,6 +2,9 @@ name: BAKE MAPS - Android APK
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - bake-maps-dev
 
 permissions:
   contents: read
