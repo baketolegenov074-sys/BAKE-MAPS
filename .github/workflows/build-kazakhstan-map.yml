@@ -49,6 +49,7 @@ jobs:
         run: |
           python3 -m pip install --quiet pmtiles mapbox-vector-tile
           python3 - <<'PY'
+          import gzip
           import math
           from pathlib import Path
           from pmtiles.reader import MmapSource, Reader
@@ -77,6 +78,8 @@ jobs:
                           raw = reader.get(zoom, x, y)
                           if not raw:
                               continue
+                          if raw[:2] == bytes([31, 139]):
+                              raw = gzip.decompress(raw)
                           decoded = mapbox_vector_tile.decode(raw)
                           for layer_name in ("place", "landuse", "boundary"):
                               layer = decoded.get(layer_name)
