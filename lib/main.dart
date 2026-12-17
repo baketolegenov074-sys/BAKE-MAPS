@@ -628,8 +628,13 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
       };
     }
     final styleLayers = style['layers'] as List<dynamic>;
-    final streetLayer = styleLayers.whereType<Map<String, dynamic>>()
-        .where((layer) => layer['id'] == 'bake-local-street-label').firstOrNull;
+    Map<String, dynamic>? streetLayer;
+    for (final layer in styleLayers.whereType<Map<String, dynamic>>()) {
+      if (layer['id'] == 'bake-local-street-label') {
+        streetLayer = layer;
+        break;
+      }
+    }
     if (streetLayer != null) {
       final layout = streetLayer['layout'] as Map<String, dynamic>;
       layout['symbol-placement'] = 'line';
