@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -58,6 +60,133 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
   final TextEditingController _searchController = TextEditingController();
   List<Map<String, dynamic>> _addressResults = [];
   bool _isSearchingAddress = false;
+  Position? _currentPosition;
+  StreamSubscription<Position>? _positionSubscription;
+  bool _hasCenteredOnLocation = false;
+  double _currentZoom = 4.1;
+  bool _isGettingLocation = false;
+
+
+  double _distanceToFeature(Map<String, dynamic> feature) {
+    final coordinates = (feature['geometry'] as Map<String, dynamic>)['coordinates'] as List<dynamic>;
+    final longitude = (coordinates[0] as num).toDouble();
+    final latitude = (coordinates[1] as num).toDouble();
+    final position = _currentPosition;
+    if (position == null) return double.infinity;
+    const earthRadius = 6371000.0;
+    final dLat = (latitude - position.latitude) * math.pi / 180;
+    final dLon = (longitude - position.longitude) * math.pi / 180;
+    final lat1 = position.latitude * math.pi / 180;
+    final lat2 = latitude * math.pi / 180;
+    final a = math.pow(math.sin(dLat / 2), 2) +
+        math.cos(lat1) * math.cos(lat2) * math.pow(math.sin(dLon / 2), 2);
+    return earthRadius * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+  }
+
+  String _formatDistance(double meters) {
+    if (!meters.isFinite) return '';
+    if (meters < 1000) return '${meters.round()} м';
+    return '${(meters / 1000).toStringAsFixed(1)} км';
+  }
+
+  Future<void> _initializeLocation() async {
+    if (_isGettingLocation) return;
+    _isGettingLocation = true;
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        if (mounted) _showMessage('Включите GPS, чтобы показывать ваше местоположение.');
+        return;
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        if (mounted) _showMessage('Разрешите BAKE MAPS доступ к местоположению.');
+        return;
+      }
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 20),
+        ),
+      );
+      await _updateUserPosition(position);
+      await _positionSubscription?.cancel();
+      _positionSubscription = Geolocator.getPositionStream(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 10,
+        ),
+      ).listen(_updateUserPosition);
+    } catch (error) {
+      if (mounted) _showMessage('Не удалось определить GPS: $error');
+    } finally {
+      _isGettingLocation = false;
+    }
+  }
+
+  Future<void> _updateUserPosition(Position position) async {
+    if (!mounted) return;
+    setState(() => _currentPosition = position);
+    if (!_hasCenteredOnLocation && _mapLoaded) {
+      _hasCenteredOnLocation = true;
+      await _mapController?.animateCamera(
+        CameraUpdate.newCameraPosition(
+          CameraPosition(target: LatLng(position.latitude, position.longitude), zoom: 15),
+        ),
+      );
+    }
+    await _drawUserLocation();
+  }
+
+  Future<void> _drawUserLocation() async {
+    final controller = _mapController;
+    final position = _currentPosition;
+    if (controller == null || !_mapLoaded || position == null) return;
+    final metersPerPixel = 156543.03392 *
+        math.cos(position.latitude * math.pi / 180) /
+        math.pow(2, _currentZoom);
+    final accuracyPixels = (position.accuracy / metersPerPixel).clamp(12.0, 140.0).toDouble();
+    try {
+      await controller.clearCircles();
+      await controller.addCircles([
+        CircleOptions(
+          geometry: LatLng(position.latitude, position.longitude),
+          circleRadius: accuracyPixels,
+          circleColor: '#4285F4',
+          circleOpacity: 0.16,
+          circleStrokeColor: '#4285F4',
+          circleStrokeOpacity: 0.35,
+          circleStrokeWidth: 1,
+        ),
+        CircleOptions(
+          geometry: LatLng(position.latitude, position.longitude),
+          circleRadius: 8,
+          circleColor: '#2878F0',
+          circleOpacity: 1,
+          circleStrokeColor: '#FFFFFF',
+          circleStrokeWidth: 2.5,
+        ),
+      ]);
+    } catch (_) {}
+  }
+
+  Future<void> _goToMyLocation() async {
+    if (_currentPosition == null) {
+      await _initializeLocation();
+      return;
+    }
+    await _mapController?.animateCamera(
+      CameraUpdate.newCameraPosition(
+        CameraPosition(
+          target: LatLng(_currentPosition!.latitude, _currentPosition!.longitude),
+          zoom: 16,
+        ),
+      ),
+    );
+  }
 
   Future<void> _searchAddress() async {
     final query = _searchController.text.trim();
@@ -73,7 +202,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
         'q': query,
         // Kazakhstan bounds: [west, south, east, north].
         'bbox': '46.4,40.5,87.3,55.5',
-        'limit': '30',
+        'limit': '50',
+        if (_currentPosition != null) 'lat': _currentPosition!.latitude.toString(),
+        if (_currentPosition != null) 'lon': _currentPosition!.longitude.toString(),
+        if (_currentPosition != null) 'zoom': '16',
       });
       final request = await client.getUrl(uri);
       request.headers.set(HttpHeaders.userAgentHeader, 'BAKE-MAPS/0.1 (address search)');
@@ -95,9 +227,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
         return countryCode == 'KZ' &&
             coordinates is List && coordinates.length >= 2 &&
             coordinates[0] is num && coordinates[1] is num;
-      }).take(8).toList();
+      }).toList();
+      results.sort((a, b) => _distanceToFeature(a).compareTo(_distanceToFeature(b)));
       if (!mounted) return;
-      setState(() => _addressResults = results);
+      setState(() => _addressResults = results.take(20).toList());
       if (results.isEmpty) _showMessage('Адрес не найден. Уточните улицу и номер дома.');
     } catch (error) {
       if (mounted) _showMessage('Поиск адреса недоступен: $error');
@@ -145,6 +278,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     await _registerBusStopImage();
     if (mounted) {
       setState(() => _mapLoaded = true);
+      await _drawUserLocation();
     }
   }
 
@@ -336,6 +470,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
 
   @override
   void dispose() {
+    _positionSubscription?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -344,6 +479,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
   void initState() {
     super.initState();
     _loadLocalMapIfPresent();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _initializeLocation());
   }
 
   @override
@@ -367,6 +503,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
             scrollGesturesEnabled: true,
             onMapCreated: _onMapCreated,
             onStyleLoadedCallback: _onStyleLoaded,
+            onCameraMove: (position) => _currentZoom = position.zoom,
           ),
           SafeArea(
             child: Padding(
@@ -497,6 +634,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
                             dense: true,
                             leading: const Icon(Icons.location_on_outlined, color: Color(0xFFF2C94C)),
                             title: Text(_addressLabel(feature), style: const TextStyle(color: Colors.white, fontSize: 14)),
+                            trailing: _currentPosition == null ? null : Text(
+                              _formatDistance(_distanceToFeature(feature)),
+                              style: const TextStyle(color: Color(0xFFF2C94C), fontSize: 12, fontWeight: FontWeight.w700),
+                            ),
                             onTap: () => _selectAddress(feature),
                           );
                         },
@@ -558,6 +699,23 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
                     ),
                   ),
                 ),
+              ),
+            ),
+          ),
+
+          Positioned(
+            right: 18,
+            bottom: 88,
+            child: SafeArea(
+              child: FloatingActionButton(
+                heroTag: 'my-location',
+                tooltip: 'Моё местоположение',
+                onPressed: _isGettingLocation ? null : _goToMyLocation,
+                backgroundColor: const Color(0xEE11151B),
+                foregroundColor: const Color(0xFFF2C94C),
+                child: _isGettingLocation
+                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.my_location),
               ),
             ),
           ),
