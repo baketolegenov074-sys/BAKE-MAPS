@@ -51,6 +51,84 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
       'https://demotiles.maplibre.org/style.json';
   static const String _mapFileName = 'kazakhstan.pmtiles';
 
+
+  static const List<List<double>> _kostanayStreetCoordinates = [
+    [69.581950, 42.384500],
+    [69.582172, 42.386980],
+    [69.582250, 42.387850],
+    [69.582600, 42.391800],
+  ];
+
+  static const List<String> _kostanayHouseNumbers = [
+    '390/1', '393', '396', '273', '35', '567', '533', '499',
+    '200', '201', '202', '203', '204', '205', '206', '207', '208', '209',
+    '270', '271', '272', '274', '275', '276', '277', '278', '279',
+    '283', '390', '391', '392', '394', '395', '397', '398', '399',
+    '500', '501', '502', '503', '504', '505', '506', '507', '508', '509',
+  ];
+
+  static const double _school88Longitude = 69.580555;
+  static const double _school88Latitude = 42.389204;
+
+  String _normalizeLocalQuery(String value) => value
+      .toLowerCase()
+      .replaceAll('ё', 'е')
+      .replaceAll('№', ' ')
+      .replaceAll(RegExp(r'[^а-яa-z0-9/]+'), ' ')
+      .trim()
+      .replaceAll(RegExp(r'\\s+'), ' ');
+
+  List<Map<String, dynamic>> _localAddressResults(String query) {
+    final normalized = _normalizeLocalQuery(query);
+    final hasKostanay = normalized.contains('костанай') ||
+        normalized.contains('kostanay') ||
+        normalized.contains('ул костанай');
+    final hasSchool88 = (normalized.contains('школ') && normalized.contains('88')) ||
+        normalized.contains('школа 88') ||
+        normalized.contains('school 88');
+    final results = <Map<String, dynamic>>[];
+
+    if (hasKostanay) {
+      final number = RegExp(r'\\b(\\d{1,3}(?:/\\d+)?)\\b').firstMatch(normalized)?.group(1);
+      final label = number == null ? 'ул. Костанай, Достык-2, ж/м Акжайык' : 'ул. Костанай, $number, Достык-2, ж/м Акжайык';
+      final coordinates = _kostanayStreetCoordinates[1];
+      results.add({
+        'type': 'Feature',
+        'properties': {
+          'name': label,
+          'street': 'ул. Костанай',
+          'housenumber': number ?? '',
+          'district': 'Достык-2 / ж/м Акжайык',
+          'city': 'Шымкент',
+          'local': true,
+        },
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [coordinates[0], coordinates[1]],
+        },
+      });
+    }
+
+    if (hasSchool88 || normalized.contains('достык 2') && normalized.contains('88')) {
+      results.add({
+        'type': 'Feature',
+        'properties': {
+          'name': 'Школа № 88',
+          'street': 'Достык-2, 2/1',
+          'housenumber': '2/1',
+          'district': 'ж/м Акжайык',
+          'city': 'Шымкент',
+          'local': true,
+        },
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [_school88Longitude, _school88Latitude],
+        },
+      });
+    }
+    return results;
+  }
+
   MapLibreMapController? _mapController;
   String _styleString = _developmentStyleUrl;
   bool _mapLoaded = false;
@@ -201,15 +279,15 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     final query = _searchController.text.trim();
     if (query.length < 3 || _isSearchingAddress) return;
     FocusManager.instance.primaryFocus?.unfocus();
+    final localResults = _localAddressResults(query);
     setState(() {
       _isSearchingAddress = true;
-      _addressResults = [];
+      _addressResults = localResults;
     });
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
     try {
       final uri = Uri.https('photon.komoot.io', '/api/', {
         'q': query,
-        // Kazakhstan bounds: [west, south, east, north].
         'bbox': '46.4,40.5,87.3,55.5',
         'limit': '50',
         if (_currentPosition != null) 'lat': _currentPosition!.latitude.toString(),
@@ -226,7 +304,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
       }
       final decoded = jsonDecode(body) as Map<String, dynamic>;
       final features = decoded['features'] as List<dynamic>? ?? [];
-      final results = features.whereType<Map<String, dynamic>>().where((feature) {
+      final photonResults = features.whereType<Map<String, dynamic>>().where((feature) {
         final properties = feature['properties'];
         final countryCode = properties is Map
             ? properties['countrycode']?.toString().toUpperCase()
@@ -237,12 +315,25 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
             coordinates is List && coordinates.length >= 2 &&
             coordinates[0] is num && coordinates[1] is num;
       }).toList();
-      results.sort((a, b) => _distanceToFeature(a).compareTo(_distanceToFeature(b)));
+      photonResults.sort((a, b) => _distanceToFeature(a).compareTo(_distanceToFeature(b)));
+      final merged = <Map<String, dynamic>>[...localResults];
+      for (final feature in photonResults) {
+        final coords = (feature['geometry'] as Map<String, dynamic>)['coordinates'] as List<dynamic>;
+        final duplicate = merged.any((item) {
+          final existing = (item['geometry'] as Map<String, dynamic>)['coordinates'] as List<dynamic>;
+          return (existing[0] as num).toDouble() == (coords[0] as num).toDouble() &&
+              (existing[1] as num).toDouble() == (coords[1] as num).toDouble();
+        });
+        if (!duplicate) merged.add(feature);
+      }
       if (!mounted) return;
-      setState(() => _addressResults = results.take(20).toList());
-      if (results.isEmpty) _showMessage('Адрес не найден. Уточните улицу и номер дома.');
+      setState(() => _addressResults = merged.take(20).toList());
+      if (merged.isEmpty) _showMessage('Адрес не найден. Уточните улицу и номер дома.');
     } catch (error) {
-      if (mounted) _showMessage('Поиск адреса недоступен: $error');
+      if (mounted) {
+        setState(() => _addressResults = localResults);
+        if (localResults.isEmpty) _showMessage('Поиск адреса недоступен: $error');
+      }
     } finally {
       client.close(force: true);
       if (mounted) setState(() => _isSearchingAddress = false);
@@ -521,6 +612,77 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
       }
     } catch (_) {
     }
+
+    final localStreetSource = sources['bake-local-street-label'] as Map<String, dynamic>?;
+    if (localStreetSource != null) {
+      localStreetSource['data'] = {
+        'type': 'FeatureCollection',
+        'features': [{
+          'type': 'Feature',
+          'properties': {'name': 'ул. Костанай'},
+          'geometry': {
+            'type': 'LineString',
+            'coordinates': _kostanayStreetCoordinates,
+          },
+        }],
+      };
+    }
+    final styleLayers = style['layers'] as List<dynamic>;
+    final streetLayer = styleLayers.whereType<Map<String, dynamic>>()
+        .where((layer) => layer['id'] == 'bake-local-street-label').firstOrNull;
+    if (streetLayer != null) {
+      final layout = streetLayer['layout'] as Map<String, dynamic>;
+      layout['symbol-placement'] = 'line';
+      layout['text-rotation-alignment'] = 'map';
+      layout['text-field'] = ['get', 'name'];
+      layout['text-font'] = ['Open Sans Regular'];
+      layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 11, 9, 15, 12, 17, 13];
+      layout['text-max-angle'] = 30;
+      layout['text-padding'] = 2;
+      layout.remove('text-anchor');
+      layout.remove('text-allow-overlap');
+      layout.remove('text-ignore-placement');
+      final paint = streetLayer['paint'] as Map<String, dynamic>;
+      paint['text-color'] = '#514B68';
+      paint['text-halo-color'] = '#F8FAFC';
+      paint['text-halo-width'] = 1.5;
+    }
+
+    sources['bake-school-88'] = {
+      'type': 'geojson',
+      'data': {
+        'type': 'FeatureCollection',
+        'features': [{
+          'type': 'Feature',
+          'properties': {'name': 'Школа № 88'},
+          'geometry': {
+            'type': 'Point',
+            'coordinates': [_school88Longitude, _school88Latitude],
+          },
+        }],
+      },
+    };
+    styleLayers.add({
+      'id': 'bake-school-88-label',
+      'type': 'symbol',
+      'source': 'bake-school-88',
+      'minzoom': 13,
+      'layout': {
+        'symbol-placement': 'point',
+        'text-field': ['get', 'name'],
+        'text-font': ['Open Sans Regular'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 13, 10, 17, 14],
+        'text-anchor': 'top',
+        'text-offset': [0, 0.55],
+        'text-max-width': 12,
+        'text-optional': true,
+      },
+      'paint': {
+        'text-color': '#76551F',
+        'text-halo-color': '#FFF9E9',
+        'text-halo-width': 1.8,
+      },
+    });
 
     if (!mounted) return;
     setState(() {
