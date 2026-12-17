@@ -1,9 +1,9 @@
 {
   "version": 8,
-  "name": "BAKE MAPS — Draft 01",
+  "name": "BAKE MAPS — Clean White & Blue",
   "metadata": {
     "bake:status": "provisional",
-    "bake:note": "Initial neutral draft. Final palette and visual hierarchy will be set with the project owner."
+    "bake:note": "Clean white-gray map with deep blue road casings and neutral gray road surfaces; no pink or orange road palette."
   },
   "sources": {
     "bake-kazakhstan": {
@@ -45,7 +45,7 @@
       "id": "background",
       "type": "background",
       "paint": {
-        "background-color": "#E9E7F2"
+        "background-color": "#F8FAFC"
       }
     },
     {
@@ -54,7 +54,7 @@
       "source": "bake-kazakhstan",
       "source-layer": "landcover",
       "paint": {
-        "fill-color": "#E2E0EC",
+        "fill-color": "#F0F2F5",
         "fill-opacity": 0.9
       }
     },
@@ -87,12 +87,12 @@
           "theme_park",
           "#B5D8CF",
           "school",
-          "#E9D8A8",
+          "#E8EDF3",
           "residential",
-          "#E8D6C5",
+          "#EEF1F4",
           "cemetery",
           "#A9D8C5",
-          "#DDD9E8"
+          "#E6EBF0"
         ],
         "fill-opacity": 0.88,
         "fill-outline-color": [
@@ -138,8 +138,8 @@
       "source-layer": "building",
       "minzoom": 13,
       "paint": {
-        "fill-color": "#D5C9E8",
-        "fill-outline-color": "#B7A9D0",
+        "fill-color": "#E1E6EC",
+        "fill-outline-color": "#C5CDD6",
         "fill-opacity": 0.88
       }
     },
@@ -149,7 +149,7 @@
       "source": "bake-kazakhstan",
       "source-layer": "transportation",
       "paint": {
-        "line-color": "#C1B9D5",
+        "line-color": "#174A7E",
         "line-width": [
           "interpolate",
           [
@@ -164,7 +164,8 @@
           2.8,
           16,
           7
-        ]
+        ],
+        "line-opacity": 0.92
       }
     },
     {
@@ -180,20 +181,20 @@
             "class"
           ],
           "motorway",
-          "#8877B8",
+          "#C9D5E1",
           "trunk",
-          "#9A87C7",
+          "#D2DBE4",
           "primary",
-          "#D98FB8",
+          "#DCE3EA",
           "secondary",
-          "#E5A6C8",
+          "#E2E7EC",
           "tertiary",
-          "#F0C4D9",
+          "#E8ECF0",
           "minor",
-          "#FAF8FC",
+          "#F7F9FB",
           "service",
-          "#F5F2F8",
-          "#D5D1DE"
+          "#F2F5F7",
+          "#E4E9EE"
         ],
         "line-width": [
           "interpolate",
@@ -237,7 +238,8 @@
             2.6,
             1.8
           ]
-        ]
+        ],
+        "line-opacity": 0.96
       }
     },
     {
@@ -457,7 +459,7 @@
       },
       "paint": {
         "text-color": "#287E8B",
-        "text-halo-color": "#E9E7F2",
+        "text-halo-color": "#F8FAFC",
         "text-halo-width": 1.2
       }
     },
@@ -503,7 +505,7 @@
       },
       "paint": {
         "text-color": "#514B68",
-        "text-halo-color": "#FAF8FC",
+        "text-halo-color": "#F8FAFC",
         "text-halo-width": 1.5
       }
     },
@@ -554,7 +556,7 @@
       },
       "paint": {
         "text-color": "#343449",
-        "text-halo-color": "#E9E7F2",
+        "text-halo-color": "#F8FAFC",
         "text-halo-width": 1.6
       }
     },
@@ -573,9 +575,9 @@
         "school"
       ],
       "paint": {
-        "fill-color": "#F2D58A",
+        "fill-color": "#DCE7F0",
         "fill-opacity": 0.34,
-        "fill-outline-color": "#D9B75D"
+        "fill-outline-color": "#AFC4D8"
       }
     },
     {
@@ -752,7 +754,7 @@
           16,
           6
         ],
-        "circle-color": "#D6A52A",
+        "circle-color": "#356B9A",
         "circle-stroke-color": "#FFFFFF",
         "circle-stroke-width": 1.6,
         "circle-opacity": 0.98
@@ -1118,7 +1120,7 @@
       },
       "paint": {
         "text-color": "#49445D",
-        "text-halo-color": "#FAF8FC",
+        "text-halo-color": "#F8FAFC",
         "text-halo-width": 1.7
       }
     },
@@ -1166,7 +1168,7 @@
         "text-allow-overlap": false
       },
       "paint": {
-        "text-color": "#C17A28",
+        "text-color": "#356B9A",
         "text-halo-color": "#FFFFFF",
         "text-halo-width": 1.2
       }
@@ -1559,7 +1561,7 @@
       },
       "paint": {
         "text-color": "#49445D",
-        "text-halo-color": "#FAF8FC",
+        "text-halo-color": "#F8FAFC",
         "text-halo-width": 1.6
       }
     },
