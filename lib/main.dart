@@ -375,10 +375,22 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
       final merged = <Map<String, dynamic>>[...localResults];
       for (final feature in photonResults) {
         final coords = (feature['geometry'] as Map<String, dynamic>)['coordinates'] as List<dynamic>;
+        final photonProperties = feature['properties'] as Map<String, dynamic>? ?? {};
+        final photonName = _normalizeLocalQuery(photonProperties['name']?.toString() ?? '').replaceAll(' ', '');
         final duplicate = merged.any((item) {
           final existing = (item['geometry'] as Map<String, dynamic>)['coordinates'] as List<dynamic>;
-          return (existing[0] as num).toDouble() == (coords[0] as num).toDouble() &&
+          final existingProperties = item['properties'] as Map<String, dynamic>? ?? {};
+          final existingNames = <String>[
+            existingProperties['name']?.toString() ?? '',
+            ...((existingProperties['aliases'] as List?)?.map((value) => value.toString()) ?? const <String>[]),
+          ];
+          final sameName = photonName.isNotEmpty && existingNames.any(
+            (name) => _normalizeLocalQuery(name).replaceAll(' ', '') == photonName,
+          );
+          final sameCoordinates =
+              (existing[0] as num).toDouble() == (coords[0] as num).toDouble() &&
               (existing[1] as num).toDouble() == (coords[1] as num).toDouble();
+          return sameName || sameCoordinates;
         });
         if (!duplicate) merged.add(feature);
       }
