@@ -510,6 +510,17 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
       }
     } catch (_) {
     }
+    try {
+      final neighbourhoodText = await rootBundle.loadString(
+        'data/import/osm-neighborhood-labels.geojson',
+      );
+      final neighbourhoods = jsonDecode(neighbourhoodText) as Map<String, dynamic>;
+      final features = neighbourhoods['features'];
+      if (features is List && features.isNotEmpty) {
+        (sources['bake-neighborhood-labels'] as Map<String, dynamic>)['data'] = neighbourhoods;
+      }
+    } catch (_) {
+    }
 
     if (!mounted) return;
     setState(() {
