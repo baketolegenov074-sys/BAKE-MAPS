@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -278,6 +279,18 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     await _registerBusStopImage();
     if (mounted) {
       setState(() => _mapLoaded = true);
+      final position = _currentPosition;
+      if (position != null && !_hasCenteredOnLocation) {
+        _hasCenteredOnLocation = true;
+        await _mapController?.animateCamera(
+          CameraUpdate.newCameraPosition(
+            CameraPosition(
+              target: LatLng(position.latitude, position.longitude),
+              zoom: 15,
+            ),
+          ),
+        );
+      }
       await _drawUserLocation();
     }
   }
