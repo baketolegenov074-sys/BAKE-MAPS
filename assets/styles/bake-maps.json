@@ -558,6 +558,228 @@
         "text-color": "#343449",
         "text-halo-color": "#F8FAFC",
         "text-halo-width": 1.6
+      },
+      "filter": [
+        "!",
+        [
+          "in",
+          [
+            "get",
+            "class"
+          ],
+          [
+            "literal",
+            [
+              "suburb",
+              "quarter",
+              "neighbourhood"
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "district-labels-suburb",
+      "type": "symbol",
+      "source": "bake-kazakhstan",
+      "source-layer": "place",
+      "minzoom": 11,
+      "filter": [
+        "==",
+        [
+          "get",
+          "class"
+        ],
+        "suburb"
+      ],
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name:ru"
+          ],
+          [
+            "get",
+            "name:kk"
+          ],
+          [
+            "get",
+            "name"
+          ],
+          [
+            "get",
+            "name:latin"
+          ]
+        ],
+        "text-font": [
+          "Open Sans Regular"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          11,
+          12,
+          15,
+          15,
+          18,
+          17
+        ],
+        "text-max-width": 12,
+        "text-anchor": "center",
+        "text-justify": "center",
+        "text-letter-spacing": 0.12,
+        "text-padding": 8,
+        "text-optional": false,
+        "text-allow-overlap": false,
+        "text-ignore-placement": false
+      },
+      "paint": {
+        "text-color": "#174A7E",
+        "text-halo-color": "#FFFFFF",
+        "text-halo-width": 2.2,
+        "text-halo-blur": 0.25
+      }
+    },
+    {
+      "id": "district-labels-quarter",
+      "type": "symbol",
+      "source": "bake-kazakhstan",
+      "source-layer": "place",
+      "minzoom": 12,
+      "filter": [
+        "==",
+        [
+          "get",
+          "class"
+        ],
+        "quarter"
+      ],
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name:ru"
+          ],
+          [
+            "get",
+            "name:kk"
+          ],
+          [
+            "get",
+            "name"
+          ],
+          [
+            "get",
+            "name:latin"
+          ]
+        ],
+        "text-font": [
+          "Open Sans Regular"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          12,
+          12,
+          15,
+          15,
+          18,
+          17
+        ],
+        "text-max-width": 12,
+        "text-anchor": "center",
+        "text-justify": "center",
+        "text-letter-spacing": 0.1,
+        "text-padding": 8,
+        "text-optional": false,
+        "text-allow-overlap": false,
+        "text-ignore-placement": false
+      },
+      "paint": {
+        "text-color": "#174A7E",
+        "text-halo-color": "#FFFFFF",
+        "text-halo-width": 2.2,
+        "text-halo-blur": 0.25
+      }
+    },
+    {
+      "id": "district-labels-neighbourhood",
+      "type": "symbol",
+      "source": "bake-kazakhstan",
+      "source-layer": "place",
+      "minzoom": 13,
+      "filter": [
+        "==",
+        [
+          "get",
+          "class"
+        ],
+        "neighbourhood"
+      ],
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name:ru"
+          ],
+          [
+            "get",
+            "name:kk"
+          ],
+          [
+            "get",
+            "name"
+          ],
+          [
+            "get",
+            "name:latin"
+          ]
+        ],
+        "text-font": [
+          "Open Sans Regular"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          13,
+          11.5,
+          16,
+          15,
+          19,
+          17
+        ],
+        "text-max-width": 12,
+        "text-anchor": "center",
+        "text-justify": "center",
+        "text-letter-spacing": 0.08,
+        "text-padding": 8,
+        "text-optional": false,
+        "text-allow-overlap": false,
+        "text-ignore-placement": false
+      },
+      "paint": {
+        "text-color": "#245B86",
+        "text-halo-color": "#FFFFFF",
+        "text-halo-width": 2.2,
+        "text-halo-blur": 0.25
       }
     },
     {
