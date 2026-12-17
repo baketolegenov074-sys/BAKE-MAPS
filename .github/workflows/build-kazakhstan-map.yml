@@ -37,6 +37,40 @@ jobs:
       - name: Download and verify Kazakhstan OSM extract
         run: bash scripts/download-kazakhstan-osm.sh
 
+      - name: Verify Shymkent neighborhood objects in source PBF
+        run: |
+          python3 -m pip install --quiet osmium
+          python3 - <<'PY'
+          import osmium
+
+          targets = {"1029239195", "560311711"}
+          class Handler(osmium.SimpleHandler):
+              def __init__(self):
+                  super().__init__()
+                  self.matches = []
+                  self.counts = {}
+              def way(self, w):
+                  tags = dict(w.tags)
+                  place = tags.get("place", "")
+                  if place in ("neighbourhood", "quarter", "suburb"):
+                      self.counts[place] = self.counts.get(place, 0) + 1
+                  if str(w.id) in targets or (
+                      place in ("neighbourhood", "quarter", "suburb")
+                      and any(k in tags for k in ("name", "name:ru", "name:kk"))
+                  ):
+                      self.matches.append((w.id, tags.get("name", ""),
+                          tags.get("name:ru", ""), tags.get("name:kk", ""),
+                          place, tags.get("landuse", "")))
+          h = Handler()
+          h.apply_file("data/osm/kazakhstan-latest.osm.pbf", locations=False)
+          print("SOURCE_PBF_PLACE_WAY_COUNTS:", sorted(h.counts.items()))
+          print("SOURCE_PBF_TARGET_AND_NAMED_PLACE_WAYS:")
+          for row in sorted(h.matches):
+              print("\\t".join(map(str, row)))
+          missing = targets - {str(row[0]) for row in h.matches}
+          print("TARGET_WAY_IDS_NOT_FOUND:", sorted(missing))
+          PY
+
       - name: Generate Kazakhstan vector tiles
         env:
           PLANETILER_MEMORY: 12g
