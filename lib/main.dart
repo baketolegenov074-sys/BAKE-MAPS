@@ -335,6 +335,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     if (query.length < 3 || _isSearchingAddress) return;
     FocusManager.instance.primaryFocus?.unfocus();
     final localResults = _localAddressResults(query);
+    final photonQuery = _normalizeMicrodistrictQuery(query);
     setState(() {
       _isSearchingAddress = true;
       _addressResults = localResults;
@@ -342,7 +343,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
     try {
       final uri = Uri.https('photon.komoot.io', '/api/', {
-        'q': query,
+        'q': photonQuery,
         'bbox': '46.4,40.5,87.3,55.5',
         'limit': '50',
         if (_currentPosition != null) 'lat': _currentPosition!.latitude.toString(),
