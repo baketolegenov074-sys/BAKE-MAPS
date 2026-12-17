@@ -579,6 +579,164 @@
       ]
     },
     {
+      "id": "district-place-labels",
+      "type": "symbol",
+      "source": "bake-kazakhstan",
+      "source-layer": "place",
+      "minzoom": 9,
+      "filter": [
+        "in",
+        [
+          "get",
+          "class"
+        ],
+        [
+          "literal",
+          [
+            "suburb",
+            "quarter",
+            "neighbourhood"
+          ]
+        ]
+      ],
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name:ru"
+          ],
+          [
+            "get",
+            "name:kk"
+          ],
+          [
+            "get",
+            "name"
+          ],
+          [
+            "get",
+            "name:en"
+          ],
+          [
+            "get",
+            "name:latin"
+          ]
+        ],
+        "text-font": [
+          "Open Sans Regular"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          9,
+          11,
+          12,
+          14,
+          15,
+          16
+        ],
+        "text-max-width": 12,
+        "text-anchor": "center",
+        "text-justify": "center",
+        "text-letter-spacing": 0.08,
+        "text-padding": 2,
+        "text-optional": false,
+        "text-allow-overlap": true,
+        "text-ignore-placement": true
+      },
+      "paint": {
+        "text-color": "#174A7E",
+        "text-halo-color": "#FFFFFF",
+        "text-halo-width": 2.4,
+        "text-halo-blur": 0.2
+      }
+    },
+    {
+      "id": "district-area-labels",
+      "type": "symbol",
+      "source": "bake-kazakhstan",
+      "source-layer": "landuse",
+      "minzoom": 9,
+      "filter": [
+        "in",
+        [
+          "get",
+          "class"
+        ],
+        [
+          "literal",
+          [
+            "suburb",
+            "quarter",
+            "neighbourhood"
+          ]
+        ]
+      ],
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name:ru"
+          ],
+          [
+            "get",
+            "name:kk"
+          ],
+          [
+            "get",
+            "name"
+          ],
+          [
+            "get",
+            "name:en"
+          ],
+          [
+            "get",
+            "name:latin"
+          ]
+        ],
+        "text-font": [
+          "Open Sans Regular"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          9,
+          10.5,
+          12,
+          13.5,
+          15,
+          16
+        ],
+        "text-max-width": 12,
+        "text-anchor": "center",
+        "text-justify": "center",
+        "text-letter-spacing": 0.08,
+        "text-padding": 2,
+        "text-optional": false,
+        "text-allow-overlap": true,
+        "text-ignore-placement": true
+      },
+      "paint": {
+        "text-color": "#174A7E",
+        "text-halo-color": "#FFFFFF",
+        "text-halo-width": 2.4,
+        "text-halo-blur": 0.2
+      }
+    },
+    {
       "id": "district-labels-suburb",
       "type": "symbol",
       "source": "bake-kazakhstan",
