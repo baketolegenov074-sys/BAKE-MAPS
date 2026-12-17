@@ -90,6 +90,8 @@
           "#F2DDA0",
           "residential",
           "#ECEAE3",
+          "cemetery",
+          "#C8E6C9",
           "#E8E7DF"
         ],
         "fill-opacity": 0.85,
@@ -103,6 +105,8 @@
           "#80CBC4",
           "theme_park",
           "#80CBC4",
+          "cemetery",
+          "#81C784",
           "#81C784"
         ]
       }
@@ -1487,6 +1491,94 @@
         "text-color": "#15569A",
         "text-halo-color": "#FFFFFF",
         "text-halo-width": 1.8
+      }
+    },
+    {
+      "id": "poi-all-named-fallback",
+      "type": "symbol",
+      "source": "bake-kazakhstan",
+      "source-layer": "poi",
+      "minzoom": 14,
+      "filter": [
+        "any",
+        [
+          "has",
+          "name"
+        ],
+        [
+          "has",
+          "name:ru"
+        ],
+        [
+          "has",
+          "name:kk"
+        ],
+        [
+          "has",
+          "name:en"
+        ],
+        [
+          "has",
+          "name:latin"
+        ]
+      ],
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name:ru"
+          ],
+          [
+            "get",
+            "name:kk"
+          ],
+          [
+            "get",
+            "name"
+          ],
+          [
+            "get",
+            "name:en"
+          ],
+          [
+            "get",
+            "name:latin"
+          ]
+        ],
+        "text-font": [
+          "Open Sans Regular"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          14,
+          9.5,
+          16,
+          11,
+          18,
+          12.5
+        ],
+        "text-max-width": 12,
+        "text-anchor": "top",
+        "text-offset": [
+          0,
+          0.5
+        ],
+        "text-padding": 1,
+        "text-optional": false,
+        "text-allow-overlap": false,
+        "text-ignore-placement": false
+      },
+      "paint": {
+        "text-color": "#55564F",
+        "text-halo-color": "#FFFDF8",
+        "text-halo-width": 1.6
       }
     },
     {
