@@ -66,6 +66,12 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
   bool _hasCenteredOnLocation = false;
   double _currentZoom = 4.1;
   bool _isGettingLocation = false;
+  LatLng? _selectedPoint;
+  String _selectedAddress = '';
+  double? _routeDistanceKm;
+  double? _routeDurationMinutes;
+  bool _isResolvingPoint = false;
+  bool _isBuildingRoute = false;
 
 
   double _distanceToFeature(Map<String, dynamic> feature) {
@@ -145,32 +151,34 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
   Future<void> _drawUserLocation() async {
     final controller = _mapController;
     final position = _currentPosition;
-    if (controller == null || !_mapLoaded || position == null) return;
-    final metersPerPixel = 156543.03392 *
-        math.cos(position.latitude * math.pi / 180) /
-        math.pow(2, _currentZoom);
-    final accuracyPixels = (position.accuracy / metersPerPixel).clamp(12.0, 140.0).toDouble();
+    if (controller == null || !_mapLoaded) return;
+    final metersPerPixel = position == null ? 1.0 : 156543.03392 * math.cos(position.latitude * math.pi / 180) / math.pow(2, _currentZoom);
+    final accuracyPixels = position == null ? 0.0 : (position.accuracy / metersPerPixel).clamp(12.0, 140.0).toDouble();
     try {
       await controller.clearCircles();
-      await controller.addCircles([
-        CircleOptions(
-          geometry: LatLng(position.latitude, position.longitude),
-          circleRadius: accuracyPixels,
-          circleColor: '#4285F4',
-          circleOpacity: 0.16,
-          circleStrokeColor: '#4285F4',
-          circleStrokeOpacity: 0.35,
-          circleStrokeWidth: 1,
-        ),
-        CircleOptions(
-          geometry: LatLng(position.latitude, position.longitude),
-          circleRadius: 8,
-          circleColor: '#2878F0',
-          circleOpacity: 1,
-          circleStrokeColor: '#FFFFFF',
-          circleStrokeWidth: 2.5,
-        ),
-      ]);
+      final circles = <CircleOptions>[];
+      if (position != null) {
+        circles.addAll([
+          CircleOptions(
+            geometry: LatLng(position.latitude, position.longitude),
+            circleRadius: accuracyPixels, circleColor: '#4285F4',
+            circleOpacity: 0.16, circleStrokeColor: '#4285F4',
+            circleStrokeOpacity: 0.35, circleStrokeWidth: 1,
+          ),
+          CircleOptions(
+            geometry: LatLng(position.latitude, position.longitude),
+            circleRadius: 8, circleColor: '#2878F0', circleOpacity: 1,
+            circleStrokeColor: '#FFFFFF', circleStrokeWidth: 2.5,
+          ),
+        ]);
+      }
+      if (_selectedPoint != null) {
+        circles.add(CircleOptions(
+          geometry: _selectedPoint!, circleRadius: 11, circleColor: '#F2C94C',
+          circleOpacity: 1, circleStrokeColor: '#11151B', circleStrokeWidth: 3,
+        ));
+      }
+      if (circles.isNotEmpty) await controller.addCircles(circles);
     } catch (_) {}
   }
 
@@ -255,20 +263,134 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     return parts.toSet().join(', ');
   }
 
+
+  Future<void> _handleMapTap(LatLng coordinates) async => _showSelectedPoint(coordinates);
+
+  Future<void> _showSelectedPoint(LatLng point, {String? address}) async {
+    if (!mounted) return;
+    setState(() {
+      _selectedPoint = point;
+      _selectedAddress = address ?? 'Определяем адрес…';
+      _routeDistanceKm = null;
+      _routeDurationMinutes = null;
+      _isResolvingPoint = address == null;
+    });
+    await _mapController?.animateCamera(
+      CameraUpdate.newCameraPosition(CameraPosition(target: point, zoom: 17)),
+    );
+    await _drawUserLocation();
+    if (address != null) return;
+    final client = HttpClient();
+    try {
+      final uri = Uri.https('photon.komoot.io', '/reverse/', {
+        'lat': point.latitude.toString(), 'lon': point.longitude.toString(), 'lang': 'ru',
+      });
+      final request = await client.getUrl(uri);
+      request.headers.set(HttpHeaders.userAgentHeader, 'BAKE-MAPS/1.0');
+      final response = await request.close();
+      final data = jsonDecode(await response.transform(utf8.decoder).join()) as Map<String, dynamic>;
+      final features = data['features'] as List<dynamic>? ?? [];
+      final feature = features.isEmpty ? null : features.first as Map<String, dynamic>;
+      final label = feature == null ? 'Точка на карте' : _addressLabel(feature);
+      if (!mounted) return;
+      setState(() {
+        _selectedAddress = label.isEmpty ? 'Точка на карте' : label;
+        _isResolvingPoint = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() {
+        _selectedAddress = 'Адрес не найден; координаты точки сохранены';
+        _isResolvingPoint = false;
+      });
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<void> _buildRoute() async {
+    final destination = _selectedPoint;
+    if (destination == null || _isBuildingRoute) return;
+    if (_currentPosition == null) await _initializeLocation();
+    final origin = _currentPosition;
+    if (origin == null) {
+      _showMessage('Для построения маршрута включите GPS.');
+      return;
+    }
+    setState(() { _isBuildingRoute = true; _routeDistanceKm = null; _routeDurationMinutes = null; });
+    final client = HttpClient();
+    try {
+      final uri = Uri.parse(
+        'https://router.project-osrm.org/route/v1/driving/' +
+        origin.longitude.toString() + ',' + origin.latitude.toString() + ';' +
+        destination.longitude.toString() + ',' + destination.latitude.toString() +
+        '?overview=full&geometries=geojson&steps=false',
+      );
+      final request = await client.getUrl(uri);
+      request.headers.set(HttpHeaders.userAgentHeader, 'BAKE-MAPS/1.0');
+      final response = await request.close();
+      final data = jsonDecode(await response.transform(utf8.decoder).join()) as Map<String, dynamic>;
+      final routes = data['routes'] as List<dynamic>? ?? [];
+      if (routes.isEmpty) throw Exception('Маршрут не найден');
+      final route = routes.first as Map<String, dynamic>;
+      final coords = (route['geometry'] as Map<String, dynamic>)['coordinates'] as List<dynamic>;
+      final points = coords.map((v) {
+        final pair = v as List<dynamic>;
+        return LatLng((pair[1] as num).toDouble(), (pair[0] as num).toDouble());
+      }).toList();
+      await _mapController?.clearLines();
+      if (points.length > 1) {
+        await _mapController?.addLines([
+          LineOptions(geometry: points, lineColor: '#092C68', lineWidth: 9, lineOpacity: 0.95),
+          LineOptions(geometry: points, lineColor: '#258BFF', lineWidth: 5, lineOpacity: 1),
+        ]);
+      }
+      if (!mounted) return;
+      setState(() {
+        _routeDistanceKm = (route['distance'] as num).toDouble() / 1000;
+        _routeDurationMinutes = (route['duration'] as num).toDouble() / 60;
+      });
+    } catch (error) {
+      if (mounted) _showMessage('Не удалось построить маршрут: $error');
+    } finally {
+      client.close(force: true);
+      if (mounted) setState(() => _isBuildingRoute = false);
+    }
+  }
+
+  Future<void> _closeSelectedPoint() async {
+    await _mapController?.clearLines();
+    if (mounted) setState(() {
+      _selectedPoint = null; _selectedAddress = '';
+      _routeDistanceKm = null; _routeDurationMinutes = null;
+      _isResolvingPoint = false; _isBuildingRoute = false;
+    });
+    await _drawUserLocation();
+  }
+
+  String _routeSummary() {
+    final distance = _routeDistanceKm;
+    final minutes = _routeDurationMinutes;
+    if (distance != null && minutes != null) {
+      return distance.toStringAsFixed(1) + ' км · ' + minutes.round().toString() + ' мин';
+    }
+    final pos = _currentPosition;
+    final point = _selectedPoint;
+    if (pos == null || point == null) return 'GPS недоступен';
+    return 'До вас: ' + _formatDistance(Geolocator.distanceBetween(
+      pos.latitude, pos.longitude, point.latitude, point.longitude,
+    ));
+  }
+
   Future<void> _selectAddress(Map<String, dynamic> feature) async {
     final coordinates = (feature['geometry'] as Map<String, dynamic>)['coordinates'] as List<dynamic>;
     final longitude = (coordinates[0] as num).toDouble();
     final latitude = (coordinates[1] as num).toDouble();
-    await _mapController?.animateCamera(
-      CameraUpdate.newCameraPosition(
-        CameraPosition(target: LatLng(latitude, longitude), zoom: 18),
-      ),
-    );
     if (!mounted) return;
     setState(() {
       _searchController.text = _addressLabel(feature);
       _addressResults = [];
     });
+    await _showSelectedPoint(LatLng(latitude, longitude), address: _addressLabel(feature));
   }
 
   void _onMapCreated(MapLibreMapController controller) {
@@ -517,6 +639,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
             onMapCreated: _onMapCreated,
             onStyleLoadedCallback: _onStyleLoaded,
             onCameraMove: (position) => _currentZoom = position.zoom,
+            onMapClick: (point, coordinates) => _handleMapTap(coordinates),
           ),
           SafeArea(
             child: Padding(
@@ -716,7 +839,48 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
             ),
           ),
 
-          Positioned(
+          if (_selectedPoint != null)
+            Positioned(
+              left: 16, right: 16, bottom: 16,
+              child: SafeArea(
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 10, 14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xF211151B),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0x99F2C94C)),
+                    boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 18, offset: Offset(0, 5))],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        const Icon(Icons.location_on, color: Color(0xFFF2C94C)),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text(_selectedAddress, maxLines: 2, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15))),
+                        IconButton(tooltip: 'Закрыть', onPressed: _closeSelectedPoint,
+                          icon: const Icon(Icons.close, color: Colors.white70)),
+                      ]),
+                      Text(_isResolvingPoint ? 'Определяем адрес…' : _routeSummary(),
+                        style: const TextStyle(color: Color(0xFFF2C94C), fontSize: 13)),
+                      const SizedBox(height: 10),
+                      SizedBox(width: double.infinity, child: FilledButton.icon(
+                        onPressed: _isBuildingRoute ? null : _buildRoute,
+                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFFF2C94C), foregroundColor: const Color(0xFF11151B)),
+                        icon: _isBuildingRoute
+                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.directions),
+                        label: Text(_isBuildingRoute ? 'Строим маршрут…' : 'Маршрут'),
+                      )),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          if (_selectedPoint == null)
+            Positioned(
             right: 18,
             bottom: 88,
             child: SafeArea(
@@ -732,7 +896,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
               ),
             ),
           ),
-          Positioned(
+          if (_selectedPoint == null)
+            Positioned(
             right: 16,
             bottom: 16,
             child: SafeArea(
