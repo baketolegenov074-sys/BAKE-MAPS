@@ -85,6 +85,8 @@ jobs:
             echo "Neighbourhood labels are unchanged."
           else
             git commit -m "Update generated OSM neighbourhood labels"
+            git fetch origin bake-maps-dev
+            git rebase origin/bake-maps-dev
             git push origin HEAD:bake-maps-dev
           fi
 
