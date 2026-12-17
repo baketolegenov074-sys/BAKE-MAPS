@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: bake-maps-kazakhstan-map
@@ -70,6 +70,23 @@ jobs:
           missing = targets - {str(row[0]) for row in h.matches}
           print("TARGET_WAY_IDS_NOT_FOUND:", sorted(missing))
           PY
+
+      - name: Generate nationwide neighbourhood label points
+        run: |
+          python3 -m pip install --quiet osmium shapely
+          python3 scripts/build-neighborhood-labels.py
+
+      - name: Publish updated neighbourhood labels for APK
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/import/osm-neighborhood-labels.geojson
+          if git diff --cached --quiet; then
+            echo "Neighbourhood labels are unchanged."
+          else
+            git commit -m "Update generated OSM neighbourhood labels"
+            git push origin HEAD:bake-maps-dev
+          fi
 
       - name: Generate Kazakhstan vector tiles
         env:
