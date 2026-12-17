@@ -298,10 +298,12 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
         _isResolvingPoint = false;
       });
     } catch (_) {
-      if (mounted) setState(() {
-        _selectedAddress = 'Адрес не найден; координаты точки сохранены';
-        _isResolvingPoint = false;
-      });
+      if (mounted) {
+        setState(() {
+          _selectedAddress = 'Адрес не найден; координаты точки сохранены';
+          _isResolvingPoint = false;
+        });
+      }
     } finally {
       client.close(force: true);
     }
@@ -320,9 +322,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     final client = HttpClient();
     try {
       final uri = Uri.parse(
-        'https://router.project-osrm.org/route/v1/driving/' +
-        origin.longitude.toString() + ',' + origin.latitude.toString() + ';' +
-        destination.longitude.toString() + ',' + destination.latitude.toString() +
+        'https://router.project-osrm.org/route/v1/driving/'
+        '${origin.longitude},${origin.latitude};'
+        '${destination.longitude},${destination.latitude}'
         '?overview=full&geometries=geojson&steps=false',
       );
       final request = await client.getUrl(uri);
@@ -359,11 +361,16 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
 
   Future<void> _closeSelectedPoint() async {
     await _mapController?.clearLines();
-    if (mounted) setState(() {
-      _selectedPoint = null; _selectedAddress = '';
-      _routeDistanceKm = null; _routeDurationMinutes = null;
-      _isResolvingPoint = false; _isBuildingRoute = false;
-    });
+    if (mounted) {
+      setState(() {
+        _selectedPoint = null;
+        _selectedAddress = '';
+        _routeDistanceKm = null;
+        _routeDurationMinutes = null;
+        _isResolvingPoint = false;
+        _isBuildingRoute = false;
+      });
+    }
     await _drawUserLocation();
   }
 
@@ -371,14 +378,14 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     final distance = _routeDistanceKm;
     final minutes = _routeDurationMinutes;
     if (distance != null && minutes != null) {
-      return distance.toStringAsFixed(1) + ' км · ' + minutes.round().toString() + ' мин';
+      return '${distance.toStringAsFixed(1)} км · ${minutes.round()} мин';
     }
     final pos = _currentPosition;
     final point = _selectedPoint;
     if (pos == null || point == null) return 'GPS недоступен';
-    return 'До вас: ' + _formatDistance(Geolocator.distanceBetween(
+    return 'До вас: ${_formatDistance(Geolocator.distanceBetween(
       pos.latitude, pos.longitude, point.latitude, point.longitude,
-    ));
+    ))}';
   }
 
   Future<void> _selectAddress(Map<String, dynamic> feature) async {
