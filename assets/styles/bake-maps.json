@@ -17,6 +17,27 @@
         "type": "FeatureCollection",
         "features": []
       }
+    },
+    "bake-local-street-label": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": [
+          {
+            "type": "Feature",
+            "properties": {
+              "name": "Костанай"
+            },
+            "geometry": {
+              "type": "Point",
+              "coordinates": [
+                69.581867,
+                42.386687
+              ]
+            }
+          }
+        ]
+      }
     }
   },
   "layers": [
@@ -1466,6 +1487,44 @@
         "text-color": "#15569A",
         "text-halo-color": "#FFFFFF",
         "text-halo-width": 1.8
+      }
+    },
+    {
+      "id": "bake-local-street-label",
+      "type": "symbol",
+      "source": "bake-local-street-label",
+      "minzoom": 14,
+      "layout": {
+        "text-field": [
+          "get",
+          "name"
+        ],
+        "text-font": [
+          "Open Sans Regular"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          14,
+          12,
+          17,
+          15,
+          19,
+          17
+        ],
+        "text-anchor": "center",
+        "text-allow-overlap": true,
+        "text-ignore-placement": true
+      },
+      "paint": {
+        "text-color": "#55534D",
+        "text-halo-color": "#FFFDF8",
+        "text-halo-width": 2
       }
     }
   ],
