@@ -33,6 +33,19 @@ jobs:
           flutter create --platforms=android --project-name bake_maps --org com.bakemaps .
           rm -f test/widget_test.dart
 
+      - name: Add Android location permissions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('android/app/src/main/AndroidManifest.xml')
+          content = path.read_text()
+          marker = '<application'
+          permissions = '    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\\n    '
+          if 'android.permission.ACCESS_FINE_LOCATION' not in content:
+              content = content.replace(marker, permissions + marker, 1)
+              path.write_text(content)
+          PY
+
       - name: Install Android NDK with retry
         shell: bash
         run: |
