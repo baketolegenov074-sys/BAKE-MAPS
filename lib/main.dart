@@ -89,24 +89,42 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     final results = <Map<String, dynamic>>[];
 
     if (hasKostanay) {
-      final number = RegExp(r'\b(\d{1,3}(?:/\d+)?)\b').firstMatch(normalized)?.group(1);
-      final label = number == null ? 'ул. Костанай, Достык-2, ж/м Акжайык' : 'ул. Костанай, $number, Достык-2, ж/м Акжайык';
-      final coordinates = _kostanayStreetCoordinates[1];
-      results.add({
-        'type': 'Feature',
-        'properties': {
-          'name': label,
-          'street': 'ул. Костанай',
-          'housenumber': number ?? '',
-          'district': 'Достык-2 / ж/м Акжайык',
-          'city': 'Шымкент',
-          'local': true,
-        },
-        'geometry': {
-          'type': 'Point',
-          'coordinates': [coordinates[0], coordinates[1]],
-        },
-      });
+      final number = RegExp(r'\\b(\\d{1,3}(?:/\\d+)?)\\b').firstMatch(normalized)?.group(1);
+      if (number == '283') {
+        results.add({
+          'type': 'Feature',
+          'properties': {
+            'name': 'ул. Костанай, дом 283',
+            'street': 'ул. Костанай',
+            'housenumber': '283',
+            'district': 'Достык-2 / ж/м Акжайык',
+            'city': 'Шымкент',
+            'local': true,
+          },
+          'geometry': {
+            'type': 'Point',
+            'coordinates': [69.581677, 42.386692],
+          },
+        });
+      } else {
+        final label = number == null ? 'ул. Костанай, Достык-2, ж/м Акжайык' : 'ул. Костанай, $number, Достык-2, ж/м Акжайык';
+        final coordinates = _kostanayStreetCoordinates[1];
+        results.add({
+          'type': 'Feature',
+          'properties': {
+            'name': label,
+            'street': 'ул. Костанай',
+            'housenumber': number ?? '',
+            'district': 'Достык-2 / ж/м Акжайык',
+            'city': 'Шымкент',
+            'local': true,
+          },
+          'geometry': {
+            'type': 'Point',
+            'coordinates': [coordinates[0], coordinates[1]],
+          },
+        });
+      }
     }
 
     if (hasSchool88 || normalized.contains('достык 2') && normalized.contains('88')) {
