@@ -175,8 +175,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     final hasSchool88 = (normalized.contains('школ') && normalized.contains('88')) || normalized.contains('школа 88') || normalized.contains('school 88');
     if (hasKostanay) {
       final number = RegExp(r'\b(\d{1,3}(?:/\d+)?)\b').firstMatch(normalized)?.group(1);
+      final isKnownHouseNumber = number != null && _kostanayHouseNumbers.contains(number);
       final coordinates = number == '283' ? [69.581677, 42.386692] : _kostanayStreetCoordinates[1];
-      results.add({'type':'Feature','properties':{'name': number == '283' ? 'ул. Костанай, дом 283' : 'ул. Костанай, ${number ?? ''}, Достык-2, ж/м Акжайык','street':'ул. Костанай','housenumber':number ?? '','district':'Достык-2 / ж/м Акжайык','city':'Шымкент','local':true},'geometry':{'type':'Point','coordinates':coordinates}});
+      results.add({'type':'Feature','properties':{'name': number == '283' ? 'ул. Костанай, дом 283' : 'ул. Костанай, ${number ?? ''}, Достык-2, ж/м Акжайык','street':'ул. Костанай','housenumber':number ?? '','knownHouseNumber':isKnownHouseNumber,'district':'Достык-2 / ж/м Акжайык','city':'Шымкент','local':true},'geometry':{'type':'Point','coordinates':coordinates}});
     }
     if (hasSchool88 || normalized.contains('достык 2') && normalized.contains('88')) {
       results.add({'type':'Feature','properties':{'name':'Школа № 88','street':'Достык-2, 2/1','housenumber':'2/1','district':'ж/м Акжайык','city':'Шымкент','local':true},'geometry':{'type':'Point','coordinates':[_school88Longitude,_school88Latitude]}});
