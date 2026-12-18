@@ -1,12 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
-const _bridge = MethodChannel('com.bakemaps.admin/pmtiles');
 
 void main() { WidgetsFlutterBinding.ensureInitialized(); runApp(const AdminApp()); }
 
@@ -30,11 +31,13 @@ class AdminScreen extends StatefulWidget {
 class _AdminScreenState extends State<AdminScreen> {
   String? _style, _error;
   bool _busy = false;
+  bool _mapLoaded = false;
+  static const String _mapFileName = 'kazakhstan.pmtiles';
   LatLng? _point;
   final List<Map<String, dynamic>> _features = [];
 
   @override
-  void initState() { super.initState(); _readChanges(); }
+  void initState() { super.initState(); _readChanges(); _loadLocalMapIfPresent(); }
 
   Future<void> _readChanges() async {
     try {
@@ -49,21 +52,72 @@ class _AdminScreenState extends State<AdminScreen> {
     } catch (e) { if (mounted) setState(() => _error = 'Ошибка чтения правок: $e'); }
   }
 
+  Future<void> _loadLocalMapIfPresent() async {
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final file = File('${dir.path}/BAKE_MAPS/$_mapFileName');
+      if (await file.exists() && await file.length() > 0) {
+        await _applyLocalMap(file);
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Ошибка открытия сохранённой карты: $e');
+    }
+  }
+
+  Future<void> _applyLocalMap(File mapFile) async {
+    final style = jsonDecode(await rootBundle.loadString('assets/styles/bake-maps.json'))
+        as Map<String, dynamic>;
+    final sources = style['sources'] as Map<String, dynamic>;
+    (sources['bake-kazakhstan'] as Map<String, dynamic>)['url'] =
+        'pmtiles://${Uri.file(mapFile.path)}';
+    if (!mounted) return;
+    setState(() {
+      _style = jsonEncode(style);
+      _point = null;
+      _mapLoaded = false;
+      _error = null;
+    });
+  }
+
   Future<void> _openMap() async {
     if (_busy) return;
+    final selected = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['pmtiles'],
+    );
+    if (selected == null || selected.files.isEmpty) return;
+    final path = selected.files.first.path;
+    if (path == null) {
+      setState(() => _error = 'Не удалось получить доступ к выбранному файлу.');
+      return;
+    }
+
     setState(() { _busy = true; _error = null; });
     try {
-      final result = await _bridge.invokeMapMethod<String, dynamic>('selectPmtiles');
-      if (result == null) return;
-      final url = result['url'] as String?;
-      if (url == null) throw Exception('Не получен адрес локального сервера');
-      final json = jsonDecode(await rootBundle.loadString('assets/styles/bake-maps.json')) as Map<String, dynamic>;
-      ((json['sources'] as Map<String, dynamic>)['bake-kazakhstan'] as Map<String, dynamic>)['url'] = url;
-      if (mounted) setState(() { _style = jsonEncode(json); _point = null; });
-    } on PlatformException catch (e) {
-      if (mounted) setState(() => _error = 'PMTiles: ${e.message ?? e.code}');
-    } catch (e) { if (mounted) setState(() => _error = 'Ошибка карты: $e'); }
-    finally { if (mounted) setState(() => _busy = false); }
+      final source = File(path);
+      if (!await source.exists()) throw const FileSystemException('Файл не найден.');
+      final handle = await source.open();
+      final magic = await handle.read(7);
+      await handle.close();
+      if (ascii.decode(magic, allowInvalid: true) != 'PMTiles') {
+        throw const FormatException('Выбран не PMTiles. Сначала распакуйте ZIP.');
+      }
+
+      final dir = await getApplicationDocumentsDirectory();
+      final folder = Directory('${dir.path}/BAKE_MAPS');
+      await folder.create(recursive: true);
+      final destination = File('${folder.path}/$_mapFileName');
+      final temporary = File('${destination.path}.part');
+      if (await temporary.exists()) await temporary.delete();
+      await source.openRead().pipe(temporary.openWrite());
+      if (await destination.exists()) await destination.delete();
+      final imported = await temporary.rename(destination.path);
+      await _applyLocalMap(imported);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Не удалось подключить PMTiles: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   void _tap(Point<double> _, LatLng coordinate) => setState(() => _point = coordinate);
@@ -106,15 +160,16 @@ class _AdminScreenState extends State<AdminScreen> {
   }
 
   @override
-  void dispose() { _bridge.invokeMethod<void>('stopPmtiles'); super.dispose(); }
+  void dispose() { super.dispose(); }
 
   @override
   Widget build(BuildContext context) => Scaffold(body: Stack(children: [
     if (_style != null) MapLibreMap(
       key: ValueKey(_style), styleString: _style!,
-      initialCameraPosition: const CameraPosition(target: LatLng(42.3154, 69.5869), zoom: 11),
+      initialCameraPosition: const CameraPosition(target: LatLng(48.0196, 66.9237), zoom: 4.1),
       minMaxZoomPreference: const MinMaxZoomPreference(2, 20), compassEnabled: true,
       attributionEnabled: true, onMapClick: _tap,
+      onStyleLoadedCallback: () { if (mounted) setState(() => _mapLoaded = true); },
     ) else const Center(child: Text('Откройте файл карты Казахстана PMTiles')),
     SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -122,7 +177,7 @@ class _AdminScreenState extends State<AdminScreen> {
           const Expanded(child: Text('BAKE MAPS ADMIN', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900))),
           IconButton(onPressed: _busy ? null : _openMap, icon: _busy
             ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
-            : const Icon(Icons.folder_open), tooltip: 'Выбрать PMTiles без копирования'),
+            : const Icon(Icons.folder_open), tooltip: 'Выбрать PMTiles'),
           IconButton(onPressed: _features.isEmpty ? null : _undo, icon: const Icon(Icons.undo), tooltip: 'Отменить последнюю правку'),
         ]),
         if (_error != null) Material(color: Colors.red.withValues(alpha: .15), child: Padding(padding: const EdgeInsets.all(8), child: Text(_error!))),
@@ -134,5 +189,7 @@ class _AdminScreenState extends State<AdminScreen> {
         ))),
       ],
     ))),
+    if (_style != null && !_mapLoaded && _error == null)
+      const Center(child: CircularProgressIndicator()),
   ]));
 }
