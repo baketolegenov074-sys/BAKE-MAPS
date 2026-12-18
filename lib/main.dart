@@ -350,7 +350,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
         final response = await request.close().timeout(const Duration(seconds: 15));
         final body = await response.transform(utf8.decoder).join();
         if (response.statusCode != HttpStatus.ok) {
-          throw HttpException('Photon HTTP ' + response.statusCode.toString());
+          throw HttpException('Photon HTTP ${response.statusCode}');
         }
         final decoded = jsonDecode(body) as Map<String, dynamic>;
         final features = decoded['features'] as List<dynamic>? ?? [];
@@ -358,7 +358,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
           final geometry = feature['geometry'];
           final coordinates = geometry is Map ? geometry['coordinates'] : null;
           if (coordinates is! List || coordinates.length < 2 ||
-              coordinates[0] is! num || coordinates[1] is! num) return false;
+              coordinates[0] is! num || coordinates[1] is! num) {
+            return false;
+          }
           final lon = (coordinates[0] as num).toDouble();
           final lat = (coordinates[1] as num).toDouble();
           return lon >= 46.4 && lon <= 87.3 && lat >= 40.5 && lat <= 55.5;
@@ -406,7 +408,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
         final response = await request.close().timeout(const Duration(seconds: 20));
         final body = await response.transform(utf8.decoder).join();
         if (response.statusCode != HttpStatus.ok) {
-          throw HttpException('Nominatim HTTP ' + response.statusCode.toString());
+          throw HttpException('Nominatim HTTP ${response.statusCode}');
         }
         final decoded = jsonDecode(body) as List<dynamic>;
         for (final item in decoded.whereType<Map<String, dynamic>>()) {
