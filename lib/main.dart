@@ -52,6 +52,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   static const String _mapFileName = 'kazakhstan.pmtiles';
   static const MethodChannel _sharedChannel = MethodChannel('com.bakemaps.admin/pmtiles');
   List<Map<String, dynamic>> _sharedFeatures = [];
+  bool _hasSharedEditsFolder = false;
 
   static const double _school88Longitude = 69.580555;
   static const double _school88Latitude = 42.389204;
@@ -651,9 +652,36 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     }
   }
 
-  Future<void> _selectSharedFolder() async { try { final uri = await _sharedChannel.invokeMethod<String>('selectSharedFolder'); if (uri != null) { await _loadSharedEdits(); await _loadLocalMapIfPresent(); _showMessage('Общая папка подключена.'); } } catch (error) { _showMessage('Не удалось подключить папку: $error'); } }
+  Future<void> _selectSharedFolder() async {
+    try {
+      final uri = await _sharedChannel.invokeMethod<String>('selectSharedFolder');
+      if (uri != null) {
+        await _loadSharedEdits();
+        await _loadLocalMapIfPresent();
+        _showMessage('Общая папка подключена. Используйте ту же папку, что и в АДМИН.');
+      }
+    } catch (error) {
+      _showMessage('Не удалось подключить папку: $error');
+    }
+  }
 
-  Future<void> _loadSharedEdits() async { try { final raw = await _sharedChannel.invokeMethod<String>('readSharedEdits'); if (raw == null || raw.isEmpty) { _sharedFeatures = []; } else { final data = jsonDecode(raw) as Map<String, dynamic>; _sharedFeatures = (data['features'] as List<dynamic>? ?? []).whereType<Map<String,dynamic>>().toList(); } } catch (_) { _sharedFeatures = []; } }
+  Future<void> _loadSharedEdits() async {
+    try {
+      _hasSharedEditsFolder = await _sharedChannel.invokeMethod<bool>('hasSharedFolder') ?? false;
+      if (!_hasSharedEditsFolder) return;
+      final raw = await _sharedChannel.invokeMethod<String>('readSharedEdits');
+      if (raw == null || raw.isEmpty) {
+        _sharedFeatures = [];
+      } else {
+        final data = jsonDecode(raw) as Map<String, dynamic>;
+        _sharedFeatures = (data['features'] as List<dynamic>? ?? [])
+            .whereType<Map<String, dynamic>>()
+            .toList();
+      }
+    } catch (_) {
+      _hasSharedEditsFolder = false;
+    }
+  }
 
   Future<void> _applyLocalMap(File mapFile) async {
     final styleText = await rootBundle.loadString(
@@ -937,6 +965,11 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
                   _MapControl(icon: Icons.remove, onPressed: _zoomOut),
                   const SizedBox(width: 8),
                   _MapControl(icon: Icons.public, onPressed: _resetView),
+                  const SizedBox(width: 8),
+                  _MapControl(
+                    icon: _hasSharedEditsFolder ? Icons.folder_shared : Icons.folder_open,
+                    onPressed: _selectSharedFolder,
+                  ),
                   const SizedBox(width: 8),
                   _MapControl(icon: _isNight ? Icons.light_mode : Icons.dark_mode, onPressed: _toggleTheme),
                 ],
