@@ -144,10 +144,11 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
 
   String _normalizeMicrodistrictQuery(String value) {
     final normalized = _normalizeLocalQuery(value);
-    // Convert only explicit microdistrict queries. Do not rewrite house,
-    // school, street, or building numbers such as "88 школа" or "дом 16".
-    final match = RegExp(r'^(?:мкр\s*)?(\d{1,2})(?:\s*(?:й|ый|ой|ші)?\s*(?:мкр|микрорайон|шағын ауданы?))
-
+    // Rewrite only explicit microdistrict queries, never ordinary numbers.
+    final match = RegExp(r'^(?:мкр\\s*)?(\\d{1,2})\\s*(?:-й|-ый|-ой|-ші)?\\s*(?:мкр|микрорайон|шағын ауданы?)$').firstMatch(normalized);
+    if (match == null) return value.trim();
+    return '${match.group(1)}-й микрорайон';
+  }
   List<Map<String, dynamic>> _localAddressResults(String query) {
     final normalized = _normalizeLocalQuery(query);
     final results = <Map<String, dynamic>>[];
