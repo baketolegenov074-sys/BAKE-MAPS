@@ -46,6 +46,15 @@ jobs:
           p = Path('android/app/build.gradle.kts')
           s = p.read_text()
           marker = '    defaultConfig {'
+          features = "\n".join([
+              '    buildFeatures {',
+              '        resValues = true',
+              '    }',
+              ''
+          ])
+          if 'resValues = true' not in s:
+              if marker not in s: raise SystemExit('defaultConfig block not found for buildFeatures')
+              s = s.replace(marker, features + marker, 1)
           flavor = "\n".join([
               '    flavorDimensions += "edition"',
               '    productFlavors {',
