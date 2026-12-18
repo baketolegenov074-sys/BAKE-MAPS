@@ -46,17 +46,18 @@ jobs:
           p = Path('android/app/build.gradle.kts')
           s = p.read_text()
           marker = '    defaultConfig {'
-          flavor = '''    flavorDimensions += "edition"
-    productFlavors {
-        create("admin") {
-            dimension = "edition"
-            applicationIdSuffix = ".admin"
-            versionNameSuffix = "-admin"
-            resValue("string", "app_name", "BAKE MAPS ADMIN")
-        }
-    }
-
-'''
+          flavor = "\\n".join([
+              '    flavorDimensions += "edition"',
+              '    productFlavors {',
+              '        create("admin") {',
+              '            dimension = "edition"',
+              '            applicationIdSuffix = ".admin"',
+              '            versionNameSuffix = "-admin"',
+              '            resValue("string", "app_name", "BAKE MAPS ADMIN")',
+              '        }',
+              '    }',
+              ''
+          ])
           if 'create("admin")' not in s:
               if marker not in s: raise SystemExit('defaultConfig block not found')
               s = s.replace(marker, flavor + marker, 1)
