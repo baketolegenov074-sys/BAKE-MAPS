@@ -1,0 +1,40 @@
+package com.bakemaps.bake_maps
+
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.net.Uri
+import android.os.Bundle
+import androidx.documentfile.provider.DocumentFile
+
+/**
+ * Read-only bridge for the standard BAKE MAPS app.
+ * The ADMIN app owns the persisted SAF permission and remains the only writer.
+ */
+class SharedEditsProvider : ContentProvider() {
+    override fun onCreate(): Boolean = true
+
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if (method != "readSharedEdits") return super.call(method, arg, extras)
+        val ctx = context ?: return Bundle()
+        return try {
+            val raw = ctx.getSharedPreferences("bake_maps_shared", Context.MODE_PRIVATE)
+                .getString("tree_uri", null)
+            val root = raw?.let { DocumentFile.fromTreeUri(ctx, Uri.parse(it)) }
+            val file = root?.findFile("changes.geojson")
+            val json = if (file != null && file.isFile) {
+                ctx.contentResolver.openInputStream(file.uri)?.bufferedReader()?.use { it.readText() }
+            } else null
+            Bundle().apply { putString("json", json) }
+        } catch (_: Exception) {
+            Bundle()
+        }
+    }
+
+    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
+    override fun getType(uri: Uri): String? = "application/geo+json"
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
+}
