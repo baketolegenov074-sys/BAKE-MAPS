@@ -599,6 +599,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
       'assets/styles/bake-maps.json',
     );
     final style = jsonDecode(styleText) as Map<String, dynamic>;
+    final styleLayers = style['layers'] as List<dynamic>;
     final sources = style['sources'] as Map<String, dynamic>;
     final source = sources['bake-kazakhstan'] as Map<String, dynamic>;
     source['url'] = 'pmtiles://${Uri.file(mapFile.path)}';
