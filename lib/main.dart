@@ -12,6 +12,94 @@ import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:path_provider/path_provider.dart';
 
+
+List<Map<String, dynamic>> _featuresForMap(List<Map<String, dynamic>> saved) {
+  final result = <Map<String, dynamic>>[];
+  for (final feature in saved) {
+    result.add(feature);
+    final properties = feature['properties'];
+    final geometry = feature['geometry'];
+    if (properties is! Map || geometry is! Map) continue;
+    final kind = properties['kind'];
+    final coordinates = geometry['coordinates'];
+    if (kind == 'crossing' && geometry['type'] == 'LineString' &&
+        coordinates is List && coordinates.length >= 2) {
+      final first = coordinates.first;
+      final last = coordinates.last;
+      if (first is! List || last is! List || first.length < 2 || last.length < 2 ||
+          first[0] is! num || first[1] is! num || last[0] is! num || last[1] is! num) continue;
+      final lon1 = (first[0] as num).toDouble();
+      final lat1 = (first[1] as num).toDouble();
+      final lon2 = (last[0] as num).toDouble();
+      final lat2 = (last[1] as num).toDouble();
+      final latRad = (lat1 + lat2) * 0.5 * math.pi / 180;
+      final dx = (lon2 - lon1) * 111320 * math.cos(latRad);
+      final dy = (lat2 - lat1) * 110540;
+      final length = math.sqrt(dx * dx + dy * dy);
+      if (length < 0.5) continue;
+      final tx = dx / length;
+      final ty = dy / length;
+      final nx = -ty;
+      final ny = tx;
+      final count = (length / 0.8).floor().clamp(4, 20).toInt();
+      final spacing = length / (count + 1);
+      List<double> point(double east, double north) => [
+        lon1 + east / (111320 * math.cos(latRad)),
+        lat1 + north / 110540,
+      ];
+      for (var i = 0; i < count; i++) {
+        final along = spacing * (i + 1);
+        final cx = tx * along;
+        final cy = ty * along;
+        const halfStripe = 0.22;
+        const halfDepth = 1.5;
+        final ring = <List<double>>[
+          point(cx - tx * halfStripe - nx * halfDepth, cy - ty * halfStripe - ny * halfDepth),
+          point(cx + tx * halfStripe - nx * halfDepth, cy + ty * halfStripe - ny * halfDepth),
+          point(cx + tx * halfStripe + nx * halfDepth, cy + ty * halfStripe + ny * halfDepth),
+          point(cx - tx * halfStripe + nx * halfDepth, cy - ty * halfStripe + ny * halfDepth),
+        ];
+        ring.add(ring.first);
+        result.add({
+          'type': 'Feature',
+          'id': (feature['id'] ?? 'crossing').toString() + '-zebra-' + i.toString(),
+          'properties': {'kind': 'crossing_zebra', 'name': '', 'kind_label': ''},
+          'geometry': {'type': 'Polygon', 'coordinates': [ring]},
+        });
+      }
+    }
+    if (kind == 'camera' && geometry['type'] == 'Point' &&
+        coordinates is List && coordinates.length >= 2 &&
+        coordinates[0] is num && coordinates[1] is num) {
+      final lon = (coordinates[0] as num).toDouble();
+      final lat = (coordinates[1] as num).toDouble();
+      final range = (properties['range_m'] as num?)?.toDouble() ?? 50.0;
+      final bearing = (properties['bearing_deg'] as num?)?.toDouble() ?? 0.0;
+      final viewAngle = (properties['view_angle_deg'] as num?)?.toDouble() ?? 90.0;
+      if (range <= 0) continue;
+      final latRad = lat * math.pi / 180;
+      final ring = <List<double>>[[lon, lat]];
+      for (var step = 0; step <= 24; step++) {
+        final angle = (bearing - viewAngle / 2 + viewAngle * step / 24) * math.pi / 180;
+        final east = math.sin(angle) * range;
+        final north = math.cos(angle) * range;
+        ring.add([
+          lon + east / (111320 * math.cos(latRad)),
+          lat + north / 110540,
+        ]);
+      }
+      ring.add([lon, lat]);
+      result.add({
+        'type': 'Feature',
+        'id': (feature['id'] ?? 'camera').toString() + '-coverage',
+        'properties': {'kind': 'camera_coverage', 'name': '', 'kind_label': ''},
+        'geometry': {'type': 'Polygon', 'coordinates': [ring]},
+      });
+    }
+  }
+  return result;
+}
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const BakeMapsApp());
@@ -715,11 +803,13 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       }
     } catch (_) {
     }
-    sources['bake-admin-edits'] = {'type':'geojson','data':{'type':'FeatureCollection','features':_sharedFeatures}};
+    sources['bake-admin-edits'] = {'type':'geojson','data':{'type':'FeatureCollection','features':_featuresForMap(_sharedFeatures)}};
     styleLayers.addAll([
       {'id':'bake-admin-fill','type':'fill','source':'bake-admin-edits','filter':['==',['geometry-type'],'Polygon'],'paint':{'fill-color':'#e9b83f','fill-opacity':0.28}},
-      {'id':'bake-admin-line','type':'line','source':'bake-admin-edits','filter':['==',['geometry-type'],'LineString'],'paint':{'line-color':'#2878B8','line-width':4}},
-      {'id':'bake-admin-point-marker','type':'circle','source':'bake-admin-edits','filter':['all',['==',['geometry-type'],'Point'],['!=',['get','kind'],'street']],'paint':{'circle-radius':8,'circle-color':['match',['get','kind'],'bus_stop','#1565C0','school','#2E7D32','hospital','#C62828','shop','#EF6C00','camera','#6A1B9A','house_number','#F2C94C','traffic_light','#D32F2F','crossing','#00838F','parking','#455A64','#F2C94C'],'circle-stroke-color':'#FFFFFF','circle-stroke-width':2}}, {'id':'bake-admin-bus-stop-icon','type':'symbol','source':'bake-admin-edits','filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'bus_stop']],'layout':{'icon-image':'bake_bus_stop','icon-size':1.0,'icon-anchor':'bottom','icon-allow-overlap':true}}, {'id':'bake-admin-point-label','type':'symbol','source':'bake-admin-edits','filter':['==',['geometry-type'],'Point'],'layout':{'text-field':['concat',['match',['get','kind'],'bus_stop','🚏 ','street','', 'school','🏫 ','hospital','🏥 ','shop','🏪 ','camera','📷 ','traffic_light','🚦 ','crossing','🚸 ','house_number','🏠 ','parking','🅿️ ','📍 '],['case',['all',['has','number'],['!=',['get','number'],'']],['get','number'],['coalesce',['get','name'],['get','kind_label'],'']]],'text-size':13,'text-offset':[0,1.3],'text-anchor':'top','text-allow-overlap':true},'paint':{'text-color':'#fff','text-halo-color':'#171717','text-halo-width':1.8}},
+       {'id':'bake-admin-camera-coverage','type':'fill','source':'bake-admin-edits','filter':['==',['get','kind'],'camera_coverage'],'paint':{'fill-color':'#7B1FA2','fill-opacity':0.18,'fill-outline-color':'#7B1FA2'}},
+       {'id':'bake-admin-crossing-zebra','type':'fill','source':'bake-admin-edits','filter':['==',['get','kind'],'crossing_zebra'],'paint':{'fill-color':'#FFFFFF','fill-opacity':0.98,'fill-outline-color':'#555555'}},
+      {'id':'bake-admin-line','type':'line','source':'bake-admin-edits','filter':['all',['==',['geometry-type'],'LineString'],['!=',['get','kind'],'crossing']],'paint':{'line-color':'#2878B8','line-width':4}},
+      {'id':'bake-admin-point-marker','type':'circle','source':'bake-admin-edits','filter':['all',['==',['geometry-type'],'Point'],['!=',['get','kind'],'street']],'paint':{'circle-radius':8,'circle-color':['match',['get','kind'],'bus_stop','#1565C0','school','#2E7D32','hospital','#C62828','shop','#EF6C00','camera','#6A1B9A','road_sign','#C62828','house_number','#F2C94C','traffic_light','#D32F2F','crossing','#00838F','parking','#455A64','#F2C94C'],'circle-stroke-color':'#FFFFFF','circle-stroke-width':2}}, {'id':'bake-admin-bus-stop-icon','type':'symbol','source':'bake-admin-edits','filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'bus_stop']],'layout':{'icon-image':'bake_bus_stop','icon-size':1.0,'icon-anchor':'bottom','icon-allow-overlap':true}}, {'id':'bake-admin-point-label','type':'symbol','source':'bake-admin-edits','filter':['==',['geometry-type'],'Point'],'layout':{'text-field':['concat',['match',['get','kind'],'bus_stop','🚏 ','street','', 'school','🏫 ','hospital','🏥 ','shop','🏪 ','camera','📷 ','traffic_light','🚦 ','crossing','🚸 ','road_sign','', 'house_number','🏠 ','parking','🅿️ ','📍 '],['case',['all',['has','number'],['!=',['get','number'],'']],['get','number'],['coalesce',['get','name'],['get','kind_label'],'']]],'text-size':13,'text-offset':[0,1.3],'text-anchor':'top','text-allow-overlap':true},'paint':{'text-color':'#fff','text-halo-color':'#171717','text-halo-width':1.8}},
       {'id':'bake-admin-line-label','type':'symbol','source':'bake-admin-edits','filter':['==',['geometry-type'],'LineString'],'layout':{'symbol-placement':'line','text-field':['coalesce',['get','name'],['get','kind_label'],''],'text-size':12,'text-font':['Open Sans Regular'],'text-allow-overlap':true},'paint':{'text-color':'#fff','text-halo-color':'#171717','text-halo-width':2}},
       {'id':'bake-admin-area-label','type':'symbol','source':'bake-admin-edits','filter':['==',['geometry-type'],'Polygon'],'layout':{'text-field':['coalesce',['get','name'],['get','kind_label'],''],'text-size':12,'text-font':['Open Sans Regular'],'text-allow-overlap':true},'paint':{'text-color':'#fff','text-halo-color':'#171717','text-halo-width':2}}
     ]);
