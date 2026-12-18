@@ -2,6 +2,9 @@ name: BAKE MAPS - Generate nationwide traffic and crossings
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feature/nationwide-osm-traffic-crossings
 
 permissions:
   contents: write
