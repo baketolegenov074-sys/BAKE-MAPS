@@ -808,7 +808,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _hasLocalMap) { _loadLocalMapIfPresent(); }
+    if (state == AppLifecycleState.resumed) {
+      _loadSharedEdits();
+      if (_hasLocalMap) _loadLocalMapIfPresent();
+    }
   }
 
   @override
@@ -826,19 +829,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     _loadSharedEdits();
     _loadLocalMapIfPresent();
     WidgetsBinding.instance.addPostFrameCallback((_) => _initializeLocation());
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _loadSharedEdits();
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _positionSubscription?.cancel();
-    _searchController.dispose();
-    super.dispose();
   }
 
   @override
