@@ -76,37 +76,58 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     return '${match.group(1)}-й микрорайон';
   }
 
+  List<double>? _searchPointForGeometry(dynamic geometry) {
+    if (geometry is! Map) return null;
+    final coordinates = geometry['coordinates'];
+    final points = <List<double>>[];
+    void collect(dynamic value) {
+      if (value is List && value.length >= 2 && value[0] is num && value[1] is num) {
+        points.add([(value[0] as num).toDouble(), (value[1] as num).toDouble()]);
+      } else if (value is List) {
+        for (final child in value) {
+          collect(child);
+        }
+      }
+    }
+    collect(coordinates);
+    if (points.isEmpty) return null;
+    final longitude = points.fold<double>(0, (sum, point) => sum + point[0]) / points.length;
+    final latitude = points.fold<double>(0, (sum, point) => sum + point[1]) / points.length;
+    return [longitude, latitude];
+  }
+
   List<Map<String, dynamic>> _localAddressResults(String query) {
     final terms = _normalizeLocalQuery(query).split(' ').where((v) => v.isNotEmpty).toList();
     if (terms.isEmpty) return [];
-    return _sharedFeatures.where((feature) {
-      final geometry = feature['geometry'];
-      if (geometry is! Map || geometry['type'] != 'Point') return false;
+    final results = <Map<String, dynamic>>[];
+    for (final feature in _sharedFeatures) {
       final properties = feature['properties'];
-      if (properties is! Map) return false;
+      if (properties is! Map) continue;
+      final point = _searchPointForGeometry(feature['geometry']);
+      if (point == null) continue;
       final aliases = properties['aliases'] is List ? properties['aliases'] as List : const [];
       final searchable = _normalizeLocalQuery([
         properties['name'], properties['number'], properties['street'],
         properties['district'], properties['city'], properties['kind_label'],
         properties['note'], ...aliases,
       ].where((v) => v != null).join(' '));
-      return terms.every(searchable.contains);
-    }).map((feature) {
-      final properties = Map<String, dynamic>.from(feature['properties'] as Map);
-      final geometry = Map<String, dynamic>.from(feature['geometry'] as Map);
-      return <String, dynamic>{
+      if (!terms.every(searchable.contains)) continue;
+      final localProperties = Map<String, dynamic>.from(properties);
+      results.add({
         'type': 'Feature',
         'properties': {
-          ...properties,
-          'name': properties['name'] ?? properties['street'] ?? properties['kind_label'] ?? 'Объект BAKE',
-          'street': properties['street'] ?? (properties['kind'] == 'house_number' ? properties['name'] : null),
-          'housenumber': properties['number'],
+          ...localProperties,
+          'name': localProperties['name'] ?? localProperties['street'] ?? localProperties['kind_label'] ?? 'Объект BAKE',
+          'street': localProperties['street'] ?? (localProperties['kind'] == 'house_number' ? localProperties['name'] : null),
+          'housenumber': localProperties['number'],
           'local': true,
           'source': 'BAKE ADMIN',
         },
-        'geometry': geometry,
-      };
-    }).toList();
+        'geometry': {'type': 'Point', 'coordinates': point},
+      });
+    }
+    results.sort((a, b) => _distanceToFeature(a).compareTo(_distanceToFeature(b)));
+    return results;
   }
 
   MapLibreMapController? _mapController;
@@ -372,8 +393,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         }
       }
       if (!mounted) return;
-      merged.sort((a, b) => _distanceToFeature(a).compareTo(_distanceToFeature(b)));
-      setState(() => _addressResults = merged.take(30).toList());
+      final localMatches = merged.where((item) => item['properties'] is Map && (item['properties'] as Map)['local'] == true).toList();
+      final externalMatches = merged.where((item) => item['properties'] is! Map || (item['properties'] as Map)['local'] != true).toList()
+        ..sort((a, b) => _distanceToFeature(a).compareTo(_distanceToFeature(b)));
+      setState(() => _addressResults = [...localMatches, ...externalMatches.take(30)]);
       if (merged.isEmpty) _showMessage('Адрес не найден. Уточните улицу и номер дома.');
     } catch (error) {
       if (mounted) {
@@ -668,7 +691,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     styleLayers.addAll([
       {'id':'bake-admin-fill','type':'fill','source':'bake-admin-edits','filter':['==',['geometry-type'],'Polygon'],'paint':{'fill-color':'#e9b83f','fill-opacity':0.28}},
       {'id':'bake-admin-line','type':'line','source':'bake-admin-edits','filter':['==',['geometry-type'],'LineString'],'paint':{'line-color':'#2878B8','line-width':4}},
-      {'id':'bake-admin-point-marker','type':'circle','source':'bake-admin-edits','filter':['==',['geometry-type'],'Point'],'paint':{'circle-radius':8,'circle-color':['match',['get','kind'],'bus_stop','#1565C0','school','#2E7D32','hospital','#C62828','shop','#EF6C00','camera','#6A1B9A','house_number','#F2C94C','traffic_light','#D32F2F','crossing','#00838F','parking','#455A64','#F2C94C'],'circle-stroke-color':'#FFFFFF','circle-stroke-width':2}}, {'id':'bake-admin-bus-stop-icon','type':'symbol','source':'bake-admin-edits','filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'bus_stop']],'layout':{'icon-image':'bake_bus_stop','icon-size':1.0,'icon-anchor':'bottom','icon-allow-overlap':true}}, {'id':'bake-admin-point-label','type':'symbol','source':'bake-admin-edits','filter':['==',['geometry-type'],'Point'],'layout':{'text-field':['concat',['match',['get','kind'],'bus_stop','🚏 ','street','', 'school','🏫 ','hospital','🏥 ','shop','🏪 ','camera','📷 ','traffic_light','🚦 ','crossing','🚸 ','house_number','🏠 ','parking','🅿️ ','📍 '],['coalesce',['get','number'],['get','name'],['get','kind_label'],'']],'text-size':13,'text-offset':[0,1.3],'text-anchor':'top','text-allow-overlap':true},'paint':{'text-color':'#fff','text-halo-color':'#171717','text-halo-width':1.8}},
+      {'id':'bake-admin-point-marker','type':'circle','source':'bake-admin-edits','filter':['==',['geometry-type'],'Point'],'paint':{'circle-radius':8,'circle-color':['match',['get','kind'],'bus_stop','#1565C0','school','#2E7D32','hospital','#C62828','shop','#EF6C00','camera','#6A1B9A','house_number','#F2C94C','traffic_light','#D32F2F','crossing','#00838F','parking','#455A64','#F2C94C'],'circle-stroke-color':'#FFFFFF','circle-stroke-width':2}}, {'id':'bake-admin-bus-stop-icon','type':'symbol','source':'bake-admin-edits','filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'bus_stop']],'layout':{'icon-image':'bake_bus_stop','icon-size':1.0,'icon-anchor':'bottom','icon-allow-overlap':true}}, {'id':'bake-admin-bus-stop-icon','type':'symbol','source':'bake-admin-edits','filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'bus_stop']],'layout':{'icon-image':'bake_bus_stop','icon-size':1.0,'icon-anchor':'bottom','icon-allow-overlap':true}}, {'id':'bake-admin-point-label','type':'symbol','source':'bake-admin-edits','filter':['==',['geometry-type'],'Point'],'layout':{'text-field':['concat',['match',['get','kind'],'bus_stop','🚏 ','street','', 'school','🏫 ','hospital','🏥 ','shop','🏪 ','camera','📷 ','traffic_light','🚦 ','crossing','🚸 ','house_number','🏠 ','parking','🅿️ ','📍 '],['coalesce',['get','number'],['get','name'],['get','kind_label'],'']],'text-size':13,'text-offset':[0,1.3],'text-anchor':'top','text-allow-overlap':true},'paint':{'text-color':'#fff','text-halo-color':'#171717','text-halo-width':1.8}},
       {'id':'bake-admin-line-label','type':'symbol','source':'bake-admin-edits','filter':['==',['geometry-type'],'LineString'],'layout':{'symbol-placement':'line','text-field':['coalesce',['get','name'],['get','kind_label'],''],'text-size':12,'text-font':['Open Sans Regular'],'text-allow-overlap':true},'paint':{'text-color':'#fff','text-halo-color':'#171717','text-halo-width':2}},
       {'id':'bake-admin-area-label','type':'symbol','source':'bake-admin-edits','filter':['==',['geometry-type'],'Polygon'],'layout':{'text-field':['coalesce',['get','name'],['get','kind_label'],''],'text-size':12,'text-font':['Open Sans Regular'],'text-allow-overlap':true},'paint':{'text-color':'#fff','text-halo-color':'#171717','text-halo-width':2}}
     ]);
