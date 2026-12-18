@@ -1695,10 +1695,10 @@
           [
             "zoom"
           ],
-          15.5,
-          15,
+          13.5,
+          0.55,
           18,
-          20
+          0.8
         ],
         "icon-allow-overlap": true
       }
@@ -1726,10 +1726,10 @@
           [
             "zoom"
           ],
-          15.5,
-          0.55,
+          13.5,
+          0.45,
           18,
-          0.75
+          0.65
         ],
         "icon-allow-overlap": true
       }
@@ -1789,7 +1789,7 @@
       "type": "symbol",
       "source": "bake-kazakhstan",
       "source-layer": "poi",
-      "minzoom": 14.5,
+      "minzoom": 12,
       "filter": [
         "any",
         [
@@ -1817,9 +1817,23 @@
       ],
       "layout": {
         "icon-image": "bake_bus_stop",
-        "icon-size": 1,
+        "icon-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          12,
+          0.7,
+          16,
+          0.9,
+          19,
+          1
+        ],
         "icon-anchor": "center",
-        "icon-allow-overlap": false,
+        "icon-allow-overlap": true,
         "icon-ignore-placement": false
       },
       "paint": {
@@ -1833,7 +1847,7 @@
       "type": "symbol",
       "source": "bake-kazakhstan",
       "source-layer": "poi",
-      "minzoom": 14.5,
+      "minzoom": 13,
       "filter": [
         "any",
         [
