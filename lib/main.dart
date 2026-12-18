@@ -46,7 +46,7 @@ class KazakhstanMapScreen extends StatefulWidget {
   State<KazakhstanMapScreen> createState() => _KazakhstanMapScreenState();
 }
 
-class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
+class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsBindingObserver {
   static const String _developmentStyleUrl =
       'https://demotiles.maplibre.org/style.json';
   static const String _mapFileName = 'kazakhstan.pmtiles';
@@ -775,7 +775,13 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _hasLocalMap) _loadLocalMapIfPresent();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _positionSubscription?.cancel();
     _searchController.dispose();
     super.dispose();
@@ -784,6 +790,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadLocalMapIfPresent();
     WidgetsBinding.instance.addPostFrameCallback((_) => _initializeLocation());
   }
