@@ -1641,7 +1641,7 @@
       "id": "pedestrian-crossing-lines",
       "type": "line",
       "source": "bake-shymkent-traffic",
-      "minzoom": 15.5,
+      "minzoom": 14,
       "filter": [
         "==",
         [
@@ -1676,7 +1676,7 @@
       "id": "traffic-signal-icons",
       "type": "symbol",
       "source": "bake-shymkent-traffic",
-      "minzoom": 15.5,
+      "minzoom": 13.5,
       "filter": [
         "==",
         [
@@ -1686,8 +1686,8 @@
         "traffic_signal"
       ],
       "layout": {
-        "text-field": "🚦",
-        "text-size": [
+        "icon-image": "bake_traffic_light",
+        "icon-size": [
           "interpolate",
           [
             "linear"
@@ -1700,14 +1700,14 @@
           18,
           20
         ],
-        "text-allow-overlap": false
+        "icon-allow-overlap": true
       }
     },
     {
       "id": "pedestrian-crossing-icons",
       "type": "symbol",
       "source": "bake-shymkent-traffic",
-      "minzoom": 15.5,
+      "minzoom": 13.5,
       "filter": [
         "==",
         [
@@ -1717,8 +1717,8 @@
         "pedestrian_crossing"
       ],
       "layout": {
-        "text-field": "🚸",
-        "text-size": [
+        "icon-image": "bake_pedestrian_crossing",
+        "icon-size": [
           "interpolate",
           [
             "linear"
@@ -1731,7 +1731,7 @@
           18,
           18
         ],
-        "text-allow-overlap": false
+        "icon-allow-overlap": true
       }
     },
     {
