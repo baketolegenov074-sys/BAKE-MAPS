@@ -239,4 +239,165 @@ Future<void> chooseSharedFolder()async{try{final uri=await sharedChannel.invokeM
 Future<void> persist()async{if(!sharedReady){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Не сохранено: сначала подключите общую папку.')));return;}final json=jsonEncode({'type':'FeatureCollection','features':features});try{await sharedChannel.invokeMethod('writeSharedEdits',{'json':json});if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Сохранено в общей папке BAKE MAPS')));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Ошибка сохранения: $e')));}}
 Future<void> undo()async{if(features.isEmpty)return;features.removeLast();await persist();await refresh();}
 Future<void> objects()async{await showModalBottomSheet(context:context,isScrollControlled:true,builder:(ctx)=>SafeArea(child:SizedBox(height:MediaQuery.of(ctx).size.height*.7,child:Column(children:[const Padding(padding:EdgeInsets.all(15),child:Text('Объекты BAKE',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold))),Expanded(child:ListView.builder(itemCount:features.length,itemBuilder:(c,i){final p=features[i]['properties'] as Map<String,dynamic>;final title=(p['number']??'').toString().isNotEmpty?'Дом '+p['number'].toString():(p['name']??p['kind_label']??'Объект').toString();return ListTile(title:Text(title),subtitle:Text((p['kind_label']??'').toString()),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()async{Navigator.pop(ctx);features.removeAt(i);await persist();await refresh();}));}))]))));}
-@override Widget build(BuildContext c)=>Scaffold(body:Stack(children:[if(style!=null)SizedBox.expand(key:_mapKey,child:MapLibreMap(key:ValueKey(style),styleString:style!,onMapCreated:(controller)=>mapController=controller,initialCameraPosition:const CameraPosition(target:LatLng(48.0196,66.9237),zoom:4.1),minMaxZoomPreference:const MinMaxZoomPreference(2,20),compassEnabled:true,attributionEnabled:true,onMapClick:tap,onStyleLoadedCallback:()async{await registerBusStopImage();gpsCircle=null;if(mounted)setState(()=>loaded=true);final position=currentPosition;if(position!=null)updateGpsMarker(position);}))else const Center(child:Text('Откройте PMTiles Казахстана')),Positioned(top:0,left:0,right:0,child:SafeArea(top:true,bottom:false,child:Padding(padding:const EdgeInsets.fromLTRB(10,0,10,10),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[Row(children:[const Expanded(child:Text('АДМИН · BAKE MAPS',style:TextStyle(fontSize:18,fontWeight:FontWeight.w900))),IconButton(tooltip:'Точная установка объекта',onPressed:()=>setState(()=>precisionMode=!precisionMode),icon:Icon(Icons.gps_fixed,color:precisionMode?const Color(0xfff2c94c):null)),IconButton(tooltip:'Моё местоположение',onPressed:locateMe,icon:const Icon(Icons.my_location)),IconButton(tooltip:'Общая папка для основной карты',onPressed:chooseSharedFolder,icon:const Icon(Icons.folder_shared)),IconButton(onPressed:busy?null:openMap,icon:busy?const CircularProgressIndicator():const Icon(Icons.folder_open)),IconButton(onPressed:objects,icon:const Icon(Icons.list_alt)),IconButton(onPressed:features.isEmpty?null:undo,icon:const Icon(Icons.undo))]),if(error!=null)Text(error!,style:const TextStyle(color:Colors.redAccent)),if(drawing!=null)Card(child:Row(children:[Expanded(child:Padding(padding:const EdgeInsets.all(8),child:Text(drawing!.title+' · вершин: '+vertices.length.toString()))),TextButton(onPressed:()=>setState((){drawing=null;vertices.clear();}),child:const Text('Отмена')),FilledButton(onPressed:finish,child:const Text('Завершить'))]))]))))),if(precisionMode&&style!=null)const Positioned.fill(child:IgnorePointer(child:Center(child:Icon(Icons.gps_fixed,size:42,color:Color(0xffffd54f))))),if(precisionMode&&style!=null)Positioned(left:0,right:0,bottom:18,child:SafeArea(child:Center(child:FilledButton.icon(onPressed:chooseCenter,icon:const Icon(Icons.check),label:const Text('Поставить точно здесь'))))),if(style!=null&&!loaded&&error==null)const Center(child:CircularProgressIndicator())]));}
+@override
+Widget build(BuildContext c) => Scaffold(
+  body: Stack(
+    children: [
+      if (style != null)
+        SizedBox.expand(
+          key: _mapKey,
+          child: MapLibreMap(
+            key: ValueKey(style),
+            styleString: style!,
+            onMapCreated: (controller) => mapController = controller,
+            initialCameraPosition: const CameraPosition(
+              target: LatLng(48.0196, 66.9237),
+              zoom: 4.1,
+            ),
+            minMaxZoomPreference: const MinMaxZoomPreference(2, 20),
+            compassEnabled: true,
+            attributionEnabled: true,
+            onMapClick: tap,
+            onStyleLoadedCallback: () async {
+              await registerBusStopImage();
+              gpsCircle = null;
+              if (mounted) setState(() => loaded = true);
+              final position = currentPosition;
+              if (position != null) updateGpsMarker(position);
+            },
+          ),
+        )
+      else
+        const Center(child: Text('Откройте PMTiles Казахстана')),
+      Positioned(
+        top: 0,
+        left: 0,
+        right: 0,
+        child: SafeArea(
+          top: true,
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'АДМИН · BAKE MAPS',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Точная установка объекта',
+                      onPressed: () => setState(
+                        () => precisionMode = !precisionMode,
+                      ),
+                      icon: Icon(
+                        Icons.gps_fixed,
+                        color: precisionMode
+                            ? const Color(0xfff2c94c)
+                            : null,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Моё местоположение',
+                      onPressed: locateMe,
+                      icon: const Icon(Icons.my_location),
+                    ),
+                    IconButton(
+                      tooltip: 'Общая папка для основной карты',
+                      onPressed: chooseSharedFolder,
+                      icon: const Icon(Icons.folder_shared),
+                    ),
+                    IconButton(
+                      onPressed: busy ? null : openMap,
+                      icon: busy
+                          ? const CircularProgressIndicator()
+                          : const Icon(Icons.folder_open),
+                    ),
+                    IconButton(
+                      onPressed: objects,
+                      icon: const Icon(Icons.list_alt),
+                    ),
+                    IconButton(
+                      onPressed: features.isEmpty ? null : undo,
+                      icon: const Icon(Icons.undo),
+                    ),
+                  ],
+                ),
+                if (error != null)
+                  Text(
+                    error!,
+                    style: const TextStyle(color: Colors.redAccent),
+                  ),
+                if (drawing != null)
+                  Card(
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Text(
+                              drawing!.title +
+                                  ' · вершин: ' +
+                                  vertices.length.toString(),
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => setState(() {
+                            drawing = null;
+                            vertices.clear();
+                          }),
+                          child: const Text('Отмена'),
+                        ),
+                        FilledButton(
+                          onPressed: finish,
+                          child: const Text('Завершить'),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      if (precisionMode && style != null)
+        const Positioned.fill(
+          child: IgnorePointer(
+            child: Center(
+              child: Icon(
+                Icons.gps_fixed,
+                size: 42,
+                color: Color(0xffffd54f),
+              ),
+            ),
+          ),
+        ),
+      if (precisionMode && style != null)
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 18,
+          child: SafeArea(
+            child: Center(
+              child: FilledButton.icon(
+                onPressed: chooseCenter,
+                icon: const Icon(Icons.check),
+                label: const Text('Поставить точно здесь'),
+              ),
+            ),
+          ),
+        ),
+      if (style != null && !loaded && error == null)
+        const Center(child: CircularProgressIndicator()),
+    ],
+  ),
+);
+}
