@@ -176,29 +176,34 @@ jobs:
           (values/'colors.xml').write_text('''<resources><color name="ic_launcher_background">#101216</color></resources>''')
           PY
 
-      - name: Preserve nationwide OSM traffic and crossings data
+      - name: Generate nationwide OSM traffic signals and pedestrian crossings
         run: |
           if [ -s data/import/osm-shymkent-traffic.geojson ] && python3 - <<'PY'
           import json
           from pathlib import Path
-          path = Path("data/import/osm-shymkent-traffic.geojson")
           try:
-              data = json.loads(path.read_text(encoding="utf-8"))
+              data = json.loads(Path("data/import/osm-shymkent-traffic.geojson").read_text(encoding="utf-8"))
               raise SystemExit(0 if data.get("metadata", {}).get("coverage") == "Kazakhstan" else 1)
           except Exception:
               raise SystemExit(1)
           PY
           then
-            echo "Preserving nationwide Kazakhstan OSM traffic and crossing data."
+            echo "Nationwide Kazakhstan traffic and crossing data already exists; no re-download needed."
           else
-            echo "No nationwide extract present; keeping the existing Shymkent review import."
-            python3 tools/import_osm_shymkent_traffic.py || true
+            bash scripts/download-kazakhstan-osm.sh
+            python3 -m pip install --disable-pip-version-check osmium
+            python3 scripts/build-osm-traffic-crossings.py
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/import/osm-shymkent-traffic.geojson
+            if ! git diff --cached --quiet; then
+              git commit -m "Generate nationwide OSM traffic and pedestrian crossings [skip ci]"
+              git push origin HEAD:bake-maps-dev
+            fi
           fi
           if [ ! -s data/import/osm-shymkent-traffic.geojson ]; then
-            mkdir -p data/import
-            cat > data/import/osm-shymkent-traffic.geojson <<'EOF'
-          {"type":"FeatureCollection","metadata":{"license":"ODbL-1.0","attribution":"© OpenStreetMap contributors","verification_status":"needs_review"},"features":[]}
-          EOF
+            echo "Nationwide OSM traffic and crossing data was not generated." >&2
+            exit 1
           fi
 
       - name: Analyze Flutter project
