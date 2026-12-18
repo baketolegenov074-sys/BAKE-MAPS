@@ -50,6 +50,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
   static const String _developmentStyleUrl =
       'https://demotiles.maplibre.org/style.json';
   static const String _mapFileName = 'kazakhstan.pmtiles';
+  static const MethodChannel _sharedChannel = MethodChannel('com.bakemaps.admin/pmtiles');
+  List<Map<String, dynamic>> _sharedFeatures = [];
 
   static const double _school88Longitude = 69.580555;
   static const double _school88Latitude = 42.389204;
@@ -594,12 +596,17 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     }
   }
 
+  Future<void> _selectSharedFolder() async { try { final uri = await _sharedChannel.invokeMethod<String>('selectSharedFolder'); if (uri != null) { await _loadSharedEdits(); await _loadLocalMapIfPresent(); _showMessage('Общая папка подключена.'); } } catch (error) { _showMessage('Не удалось подключить папку: $error'); } }
+
+  Future<void> _loadSharedEdits() async { try { final raw = await _sharedChannel.invokeMethod<String>('readSharedEdits'); if (raw == null || raw.isEmpty) { _sharedFeatures = []; } else { final data = jsonDecode(raw) as Map<String, dynamic>; _sharedFeatures = (data['features'] as List<dynamic>? ?? []).whereType<Map<String,dynamic>>().toList(); } } catch (_) { _sharedFeatures = []; } }
+
   Future<void> _applyLocalMap(File mapFile) async {
     final styleText = await rootBundle.loadString(
       'assets/styles/bake-maps.json',
     );
     final style = jsonDecode(styleText) as Map<String, dynamic>;
     final styleLayers = style['layers'] as List<dynamic>;
+    await _loadSharedEdits();
     final sources = style['sources'] as Map<String, dynamic>;
     final source = sources['bake-kazakhstan'] as Map<String, dynamic>;
     source['url'] = 'pmtiles://${Uri.file(mapFile.path)}';
@@ -625,6 +632,13 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
       }
     } catch (_) {
     }
+    sources['bake-admin-edits'] = {'type':'geojson','data':{'type':'FeatureCollection','features':_sharedFeatures}};
+    styleLayers.addAll([
+      {'id':'bake-admin-fill','type':'fill','source':'bake-admin-edits','filter':['==',['geometry-type'],'Polygon'],'paint':{'fill-color':'#e9b83f','fill-opacity':0.28}},
+      {'id':'bake-admin-line','type':'line','source':'bake-admin-edits','filter':['==',['geometry-type'],'LineString'],'paint':{'line-color':'#f2c94c','line-width':4}},
+      {'id':'bake-admin-point','type':'circle','source':'bake-admin-edits','filter':['==',['geometry-type'],'Point'],'paint':{'circle-radius':7,'circle-color':'#f2c94c','circle-stroke-color':'#171717','circle-stroke-width':2}},
+      {'id':'bake-admin-label','type':'symbol','source':'bake-admin-edits','layout':{'text-field':['coalesce',['get','number'],['get','name'],''],'text-size':12,'text-offset':[0,1.2],'text-anchor':'top'},'paint':{'text-color':'#fff','text-halo-color':'#171717','text-halo-width':1.5}}
+    ]);
     sources['bake-school-88'] = {
       'type': 'geojson',
       'data': {
@@ -803,6 +817,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
               child: Row(
                 children: [
+                  IconButton(tooltip: 'Общая папка с ADMIN', onPressed: _selectSharedFolder, icon: const Icon(Icons.folder_shared, color: Color(0xFFF2C94C))),
                   DecoratedBox(
                     decoration: BoxDecoration(
                       color: const Color(0xEE11151B),

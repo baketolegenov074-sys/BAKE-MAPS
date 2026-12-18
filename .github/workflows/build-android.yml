@@ -45,6 +45,9 @@ jobs:
           from pathlib import Path
           p = Path('android/app/build.gradle.kts')
           s = p.read_text()
+          dep_marker = 'dependencies {'
+          if 'androidx.documentfile:documentfile' not in s:
+              s = s.replace(dep_marker, dep_marker + '\n    implementation("androidx.documentfile:documentfile:1.0.1")', 1)
           marker = '    defaultConfig {'
           features = "\n".join([
               '    buildFeatures {',

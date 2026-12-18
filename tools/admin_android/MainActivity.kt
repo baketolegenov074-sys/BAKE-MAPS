@@ -2,13 +2,21 @@ package com.bakemaps.bake_maps
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
-    companion object { private const val CHANNEL = "com.bakemaps.admin/pmtiles"; private const val REQUEST = 7412 }
+    companion object {
+        private const val CHANNEL = "com.bakemaps.admin/pmtiles"
+        private const val REQUEST_PMTILES = 7412
+        private const val REQUEST_SHARED_FOLDER = 7413
+        private const val PREFS = "bake_maps_shared"
+        private const val TREE_URI = "tree_uri"
+    }
     private var pending: MethodChannel.Result? = null
+    private var pendingFolder: MethodChannel.Result? = null
     private var server: PmtilesSafRangeServer? = null
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
@@ -21,17 +29,58 @@ class MainActivity : FlutterActivity() {
                         addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
                     }
-                    startActivityForResult(intent, REQUEST)
+                    startActivityForResult(intent, REQUEST_PMTILES)
+                }
+                "selectSharedFolder" -> {
+                    if (pendingFolder != null) { result.error("BUSY", "Folder picker already open", null); return@setMethodCallHandler }
+                    pendingFolder = result
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                    }
+                    startActivityForResult(intent, REQUEST_SHARED_FOLDER)
+                }
+                "readSharedEdits" -> {
+                    try {
+                        val root = sharedRoot()
+                        val file = root?.findFile("changes.geojson")
+                        result.success(if (file != null && file.isFile) contentResolver.openInputStream(file.uri)?.bufferedReader()?.use { it.readText() } else null)
+                    } catch (e: Exception) { result.error("SHARED_READ_FAILED", e.message, null) }
+                }
+                "writeSharedEdits" -> {
+                    try {
+                        val json = call.argument<String>("json") ?: "{}"
+                        val root = sharedRoot() ?: throw IllegalStateException("Сначала выберите общую папку BAKE_MAPS")
+                        val file = root.findFile("changes.geojson") ?: root.createFile("application/geo+json", "changes.geojson")
+                            ?: throw IllegalStateException("Не удалось создать changes.geojson")
+                        contentResolver.openOutputStream(file.uri, "wt")!!.bufferedWriter().use { it.write(json) }
+                        result.success(true)
+                    } catch (e: Exception) { result.error("SHARED_WRITE_FAILED", e.message, null) }
                 }
                 "stopPmtiles" -> { server?.close(); server = null; result.success(null) }
                 else -> result.notImplemented()
             }
         }
     }
+    private fun sharedRoot(): DocumentFile? {
+        val raw = getSharedPreferences(PREFS, MODE_PRIVATE).getString(TREE_URI, null) ?: return null
+        return DocumentFile.fromTreeUri(this, Uri.parse(raw))
+    }
     @Deprecated("Retained for Android compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST) return
+        if (requestCode == REQUEST_SHARED_FOLDER) {
+            val callback = pendingFolder; pendingFolder = null
+            if (resultCode != Activity.RESULT_OK || data?.data == null) { callback?.success(null); return }
+            val uri = data.data!!
+            try {
+                val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                contentResolver.takePersistableUriPermission(uri, flags)
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(TREE_URI, uri.toString()).apply()
+                callback?.success(uri.toString())
+            } catch (e: Exception) { callback?.error("SHARED_FOLDER_FAILED", e.message, null) }
+            return
+        }
+        if (requestCode != REQUEST_PMTILES) return
         val callback = pending; pending = null
         if (resultCode != Activity.RESULT_OK || data?.data == null) { callback?.success(null); return }
         val uri: Uri = data.data!!
@@ -41,12 +90,11 @@ class MainActivity : FlutterActivity() {
             val next = PmtilesSafRangeServer(contentResolver, uri)
             val url = next.start(); server = next
             callback?.success(mapOf("url" to url, "uri" to uri.toString()))
-        } catch (e: Exception) {
-            callback?.error("PMTILES_OPEN_FAILED", e.message ?: "Cannot open archive", null)
-        }
+        } catch (e: Exception) { callback?.error("PMTILES_OPEN_FAILED", e.message ?: "Cannot open archive", null) }
     }
     override fun onDestroy() {
         pending?.success(null); pending = null
+        pendingFolder?.success(null); pendingFolder = null
         server?.close(); server = null
         super.onDestroy()
     }
