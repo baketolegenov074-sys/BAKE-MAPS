@@ -636,8 +636,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     styleLayers.addAll([
       {'id':'bake-admin-fill','type':'fill','source':'bake-admin-edits','filter':['==',['geometry-type'],'Polygon'],'paint':{'fill-color':'#e9b83f','fill-opacity':0.28}},
       {'id':'bake-admin-line','type':'line','source':'bake-admin-edits','filter':['==',['geometry-type'],'LineString'],'paint':{'line-color':'#f2c94c','line-width':4}},
-      {'id':'bake-admin-point','type':'circle','source':'bake-admin-edits','filter':['==',['geometry-type'],'Point'],'paint':{'circle-radius':7,'circle-color':'#f2c94c','circle-stroke-color':'#171717','circle-stroke-width':2}},
-      {'id':'bake-admin-label','type':'symbol','source':'bake-admin-edits','layout':{'text-field':['coalesce',['get','number'],['get','name'],''],'text-size':12,'text-offset':[0,1.2],'text-anchor':'top'},'paint':{'text-color':'#fff','text-halo-color':'#171717','text-halo-width':1.5}}
+      {'id':'bake-admin-point-label','type':'symbol','source':'bake-admin-edits','filter':['==',['geometry-type'],'Point'],'layout':{'text-field':['concat',['match',['get','kind'],'bus_stop','🚌 ','school','🏫 ','hospital','🏥 ','shop','🏪 ','camera','📷 ','traffic_light','🚦 ','crossing','🚸 ','house_number','🏠 ','parking','🅿️ ','📍 '],['coalesce',['get','number'],['get','name'],['get','kind_label'],'']],'text-size':13,'text-offset':[0,1.3],'text-anchor':'top','text-allow-overlap':true},'paint':{'text-color':'#fff','text-halo-color':'#171717','text-halo-width':1.8}},
+      {'id':'bake-admin-line-label','type':'symbol','source':'bake-admin-edits','filter':['==',['geometry-type'],'LineString'],'layout':{'symbol-placement':'line','text-field':['coalesce',['get','name'],['get','kind_label'],''],'text-size':12,'text-font':['Open Sans Regular'],'text-allow-overlap':true},'paint':{'text-color':'#fff','text-halo-color':'#171717','text-halo-width':2}},
+      {'id':'bake-admin-area-label','type':'symbol','source':'bake-admin-edits','filter':['==',['geometry-type'],'Polygon'],'layout':{'text-field':['coalesce',['get','name'],['get','kind_label'],''],'text-size':12,'text-font':['Open Sans Regular'],'text-allow-overlap':true},'paint':{'text-color':'#fff','text-halo-color':'#171717','text-halo-width':2}}
     ]);
     sources['bake-school-88'] = {
       'type': 'geojson',
