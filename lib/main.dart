@@ -62,6 +62,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
   static const double _school88Longitude = 69.580555;
   static const double _school88Latitude = 42.389204;
 
+  // Do not use manually guessed neighborhood coordinates. Address search
+  // must resolve neighborhood names through the geocoders and OSM data.
   String _normalizeLocalQuery(String value) => value
       .toLowerCase()
       .replaceAll('ё', 'е')
@@ -80,8 +82,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     return '${match.group(1)}-й микрорайон';
   }
 
-  // Neighborhoods must be resolved through geocoders and OSM data.
-  // Do not return guessed or manually pinned coordinates.
   List<Map<String, dynamic>> _localAddressResults(String query) => const [];
 
   MapLibreMapController? _mapController;
