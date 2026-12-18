@@ -480,11 +480,11 @@
             "zoom"
           ],
           11,
-          9,
+          6,
           15,
-          12,
+          8,
           17,
-          13
+          9
         ],
         "text-max-angle": 30,
         "text-padding": 2
@@ -492,7 +492,7 @@
       "paint": {
         "text-color": "#514B68",
         "text-halo-color": "#F8FAFC",
-        "text-halo-width": 1.5
+        "text-halo-width": 0.8
       }
     },
     {
