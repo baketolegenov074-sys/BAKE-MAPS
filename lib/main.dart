@@ -673,15 +673,15 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     }
   }
 
-  Future<void> _registerMapObjectIcon(String name,String glyph,{bool roadSign=false,bool trafficLight=false}) async {
+  Future<void> _registerMapObjectIcon(String name,String glyph,{bool roadSign=false,bool trafficLight=false,bool pedestrianCrossing=false}) async {
     final controller=_mapController;if(controller==null)return;const size=40.0;final recorder=ui.PictureRecorder();final canvas=ui.Canvas(recorder);final bounds=ui.Rect.fromLTWH(2,2,36,36);
     final fill=ui.Paint()..color=roadSign?const ui.Color(0xFFFFFFFF):const ui.Color(0xFF263238);
     if(roadSign){canvas.drawCircle(const ui.Offset(20,20),17,fill);canvas.drawCircle(const ui.Offset(20,20),17,ui.Paint()..color=const ui.Color(0xFFD32F2F)..style=ui.PaintingStyle.stroke..strokeWidth=4);}else{canvas.drawRRect(ui.RRect.fromRectAndRadius(bounds,const ui.Radius.circular(9)),fill);canvas.drawRRect(ui.RRect.fromRectAndRadius(bounds,const ui.Radius.circular(9)),ui.Paint()..color=const ui.Color(0xFFFFFFFF)..style=ui.PaintingStyle.stroke..strokeWidth=2);}
-    if(trafficLight){final colors=[const ui.Color(0xFFE53935),const ui.Color(0xFFFFC107),const ui.Color(0xFF43A047)];for(var i=0;i<3;i++){canvas.drawCircle(ui.Offset(20,10+i*10),4.2,ui.Paint()..color=colors[i]);}}else{final p=TextPainter(text:TextSpan(text:glyph,style:TextStyle(color:roadSign?const ui.Color(0xFF212121):const ui.Color(0xFFFFFFFF),fontSize:glyph.length>2?10:16,fontWeight:FontWeight.w900)),textDirection:TextDirection.ltr,textAlign:TextAlign.center)..layout(maxWidth:34);p.paint(canvas,ui.Offset((size-p.width)/2,(size-p.height)/2));}
+    if(trafficLight){final colors=[const ui.Color(0xFFE53935),const ui.Color(0xFFFFC107),const ui.Color(0xFF43A047)];for(var i=0;i<3;i++){canvas.drawCircle(ui.Offset(20,10+i*10),4.2,ui.Paint()..color=colors[i]);}}else if(pedestrianCrossing){final stripe=ui.Paint()..color=const ui.Color(0xFFFFFFFF);for(var i=0;i<5;i++){canvas.drawRRect(ui.RRect.fromRectAndRadius(ui.Rect.fromLTWH(5+i*6,7,3.5,26),const ui.Radius.circular(1)),stripe);}}else{final p=TextPainter(text:TextSpan(text:glyph,style:TextStyle(color:roadSign?const ui.Color(0xFF212121):const ui.Color(0xFFFFFFFF),fontSize:glyph.length>2?10:16,fontWeight:FontWeight.w900)),textDirection:TextDirection.ltr,textAlign:TextAlign.center)..layout(maxWidth:34);p.paint(canvas,ui.Offset((size-p.width)/2,(size-p.height)/2));}
     final picture=recorder.endRecording();final image=await picture.toImage(40,40);final data=await image.toByteData(format:ui.ImageByteFormat.png);picture.dispose();image.dispose();if(data!=null)await controller.addImage(name,data.buffer.asUint8List());
   }
   Future<void> _registerMapObjectImages() async {
-    await _registerBusStopImage();await _registerMapObjectIcon('bake_camera','📷');await _registerMapObjectIcon('bake_traffic_light','',trafficLight:true);await _registerMapObjectIcon('bake_speed_bump','≋');
+    await _registerBusStopImage();await _registerMapObjectIcon('bake_camera','📷');await _registerMapObjectIcon('bake_traffic_light','',trafficLight:true);await _registerMapObjectIcon('bake_pedestrian_crossing','',pedestrianCrossing:true);await _registerMapObjectIcon('bake_speed_bump','≋');
     await _registerMapObjectIcon('bake_sign_stop','STOP',roadSign:true);
     await _registerMapObjectIcon('bake_sign_yield','▼',roadSign:true);
     await _registerMapObjectIcon('bake_sign_no_entry','−',roadSign:true);
