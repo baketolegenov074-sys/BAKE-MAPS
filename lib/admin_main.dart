@@ -270,7 +270,7 @@ Widget build(BuildContext c) => Scaffold(
       else
         const Center(child: Text('Откройте PMTiles Казахстана')),
       Positioned(
-        top: -8,
+        top: 0,
         left: 0,
         right: 0,
         child: SafeArea(
@@ -279,19 +279,20 @@ Widget build(BuildContext c) => Scaffold(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
+                const Text(
+                  'АДМИН · BAKE MAPS',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 0,
                   children: [
-                    const Expanded(
-                      child: Text(
-                        'АДМИН · BAKE MAPS',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                    ),
                     IconButton(
                       tooltip: 'Точная установка объекта',
                       onPressed: () => setState(
