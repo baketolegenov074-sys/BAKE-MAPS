@@ -21,7 +21,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
-            when (call.method) {
+            when (call.method) {\n                "hasSharedFolder" -> { result.success(sharedRoot()?.exists() == true) }
                 "selectPmtiles" -> {
                     if (pending != null) { result.error("BUSY", "Picker already open", null); return@setMethodCallHandler }
                     pending = result

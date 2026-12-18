@@ -126,6 +126,40 @@ jobs:
           python3 -m pip install --disable-pip-version-check cairosvg
           python3 -c "import cairosvg; cairosvg.svg2png(url='assets/branding/bake-maps-app-icon.svg', write_to='assets/branding/bake-maps-app-icon.png', output_width=1024, output_height=1024)"
           dart run flutter_launcher_icons
+          # Give the ADMIN flavor its own unmistakable launcher icon.
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw, ImageFont
+          root = Path('android/app/src/admin/res')
+          sizes = {'mdpi':48,'hdpi':72,'xhdpi':96,'xxhdpi':144,'xxxhdpi':192}
+          def font(size):
+              for candidate in ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf']:
+                  if Path(candidate).exists(): return ImageFont.truetype(candidate,size)
+              return ImageFont.load_default()
+          for density, size in sizes.items():
+              d = root / f'mipmap-{density}'
+              d.mkdir(parents=True, exist_ok=True)
+              im = Image.new('RGBA',(size,size),(16,18,22,255))
+              draw = ImageDraw.Draw(im)
+              margin = int(size*.08)
+              draw.rounded_rectangle((margin,margin,size-margin,size-margin),radius=int(size*.19),fill=(242,201,76,255),outline=(255,255,255,255),width=max(1,size//32))
+              f = font(max(8,int(size*.19)))
+              label = 'АДМИН'
+              box = draw.textbbox((0,0),label,font=f)
+              tw,th=box[2]-box[0],box[3]-box[1]
+              draw.text(((size-tw)/2,(size-th)/2-box[1]),label,font=f,fill=(16,18,22,255))
+              im.save(d/'ic_launcher.png')
+          # Adaptive icon foreground for Android 8+.
+          fgdir=root/'mipmap-xxxhdpi'; fgdir.mkdir(parents=True,exist_ok=True)
+          fg=Image.new('RGBA',(432,432),(0,0,0,0)); d=ImageDraw.Draw(fg)
+          d.rounded_rectangle((34,34,398,398),radius=76,fill=(242,201,76,255),outline=(255,255,255,255),width=10)
+          f=font(72); label='АДМИН'; box=d.textbbox((0,0),label,font=f); tw,th=box[2]-box[0],box[3]-box[1]
+          d.text(((432-tw)/2,(432-th)/2-box[1]),label,font=f,fill=(16,18,22,255)); fg.save(fgdir/'ic_launcher_foreground.png')
+          anydpi=root/'mipmap-anydpi-v26'; anydpi.mkdir(parents=True,exist_ok=True)
+          (anydpi/'ic_launcher.xml').write_text('''<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/ic_launcher_background"/><foreground android:drawable="@mipmap/ic_launcher_foreground"/></adaptive-icon>''')
+          values=root/'values'; values.mkdir(parents=True,exist_ok=True)
+          (values/'colors.xml').write_text('''<resources><color name="ic_launcher_background">#101216</color></resources>''')
+          PY
 
       - name: Import Shymkent traffic data (review-only)
         run: |
