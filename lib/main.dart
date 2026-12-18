@@ -334,60 +334,109 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     });
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
     try {
-      final uri = Uri.https('photon.komoot.io', '/api/', {
-        'q': photonQuery,
-        'bbox': '46.4,40.5,87.3,55.5',
-        'limit': '50',
-        if (_currentPosition != null) 'lat': _currentPosition!.latitude.toString(),
-        if (_currentPosition != null) 'lon': _currentPosition!.longitude.toString(),
-        if (_currentPosition != null) 'zoom': '16',
-      });
-      final request = await client.getUrl(uri);
-      request.headers.set(HttpHeaders.userAgentHeader, 'BAKE-MAPS/0.1 (address search)');
-      request.headers.set(HttpHeaders.acceptLanguageHeader, 'ru,en;q=0.8');
-      final response = await request.close().timeout(const Duration(seconds: 15));
-      final body = await response.transform(utf8.decoder).join();
-      if (response.statusCode != HttpStatus.ok) {
-        throw HttpException('Сервис поиска: HTTP ${response.statusCode}: ${body.substring(0, body.length > 240 ? 240 : body.length)}');
-      }
-      final decoded = jsonDecode(body) as Map<String, dynamic>;
-      final features = decoded['features'] as List<dynamic>? ?? [];
-      final photonResults = features.whereType<Map<String, dynamic>>().where((feature) {
-        final properties = feature['properties'];
-        final countryCode = properties is Map
-            ? properties['countrycode']?.toString().toUpperCase()
-            : null;
-        final geometry = feature['geometry'];
-        final coordinates = geometry is Map ? geometry['coordinates'] : null;
-        return countryCode == 'KZ' &&
-            coordinates is List && coordinates.length >= 2 &&
-            coordinates[0] is num && coordinates[1] is num;
-      }).toList();
-      photonResults.sort((a, b) => _distanceToFeature(a).compareTo(_distanceToFeature(b)));
-      final merged = <Map<String, dynamic>>[...localResults];
-      for (final feature in photonResults) {
-        final coords = (feature['geometry'] as Map<String, dynamic>)['coordinates'] as List<dynamic>;
-        final photonProperties = feature['properties'] as Map<String, dynamic>? ?? {};
-        final photonName = _normalizeLocalQuery(photonProperties['name']?.toString() ?? '').replaceAll(' ', '');
-        final duplicate = merged.any((item) {
-          final existing = (item['geometry'] as Map<String, dynamic>)['coordinates'] as List<dynamic>;
-          final existingProperties = item['properties'] as Map<String, dynamic>? ?? {};
-          final existingNames = <String>[
-            existingProperties['name']?.toString() ?? '',
-            ...((existingProperties['aliases'] as List?)?.map((value) => value.toString()) ?? const <String>[]),
-          ];
-          final sameName = photonName.isNotEmpty && existingNames.any(
-            (name) => _normalizeLocalQuery(name).replaceAll(' ', '') == photonName,
-          );
-          final sameCoordinates =
-              (existing[0] as num).toDouble() == (coords[0] as num).toDouble() &&
-              (existing[1] as num).toDouble() == (coords[1] as num).toDouble();
-          return sameName || sameCoordinates;
+      var merged = <Map<String, dynamic>>[...localResults];
+      String? photonError;
+      try {
+        final uri = Uri.https('photon.komoot.io', '/api/', {
+          'q': photonQuery,
+          'bbox': '46.4,40.5,87.3,55.5',
+          'limit': '50',
+          if (_currentPosition != null) 'lat': _currentPosition!.latitude.toString(),
+          if (_currentPosition != null) 'lon': _currentPosition!.longitude.toString(),
+          if (_currentPosition != null) 'zoom': '16',
         });
-        if (!duplicate) merged.add(feature);
+        final request = await client.getUrl(uri);
+        request.headers.set(HttpHeaders.userAgentHeader, 'BAKE-MAPS/0.2 (address search)');
+        request.headers.set(HttpHeaders.acceptLanguageHeader, 'ru,kk,en;q=0.8');
+        final response = await request.close().timeout(const Duration(seconds: 15));
+        final body = await response.transform(utf8.decoder).join();
+        if (response.statusCode != HttpStatus.ok) {
+          throw HttpException('Photon HTTP \${response.statusCode}');
+        }
+        final decoded = jsonDecode(body) as Map<String, dynamic>;
+        final features = decoded['features'] as List<dynamic>? ?? [];
+        final photonResults = features.whereType<Map<String, dynamic>>().where((feature) {
+          final geometry = feature['geometry'];
+          final coordinates = geometry is Map ? geometry['coordinates'] : null;
+          if (coordinates is! List || coordinates.length < 2 ||
+              coordinates[0] is! num || coordinates[1] is! num) return false;
+          final lon = (coordinates[0] as num).toDouble();
+          final lat = (coordinates[1] as num).toDouble();
+          return lon >= 46.4 && lon <= 87.3 && lat >= 40.5 && lat <= 55.5;
+        }).toList();
+        photonResults.sort((a, b) => _distanceToFeature(a).compareTo(_distanceToFeature(b)));
+        for (final feature in photonResults) {
+          final coords = (feature['geometry'] as Map<String, dynamic>)['coordinates'] as List<dynamic>;
+          final photonProperties = feature['properties'] as Map<String, dynamic>? ?? {};
+          final photonName = _normalizeLocalQuery(photonProperties['name']?.toString() ?? '').replaceAll(' ', '');
+          final duplicate = merged.any((item) {
+            final existing = (item['geometry'] as Map<String, dynamic>)['coordinates'] as List<dynamic>;
+            final existingProperties = item['properties'] as Map<String, dynamic>? ?? {};
+            final existingNames = <String>[
+              existingProperties['name']?.toString() ?? '',
+              ...((existingProperties['aliases'] as List?)?.map((value) => value.toString()) ?? const <String>[]),
+            ];
+            final sameName = photonName.isNotEmpty && existingNames.any(
+              (name) => _normalizeLocalQuery(name).replaceAll(' ', '') == photonName,
+            );
+            final sameCoordinates =
+                (existing[0] as num).toDouble() == (coords[0] as num).toDouble() &&
+                (existing[1] as num).toDouble() == (coords[1] as num).toDouble();
+            return sameName || sameCoordinates;
+          });
+          if (!duplicate) merged.add(feature);
+        }
+      } catch (error) {
+        photonError = error.toString();
+      }
+
+      if (merged.isEmpty) {
+        final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
+          'q': query,
+          'format': 'jsonv2',
+          'addressdetails': '1',
+          'countrycodes': 'kz',
+          'limit': '30',
+          'accept-language': 'ru,kk,en',
+          'viewbox': '46.4,55.5,87.3,40.5',
+          'bounded': '1',
+        });
+        final request = await client.getUrl(uri);
+        request.headers.set(HttpHeaders.userAgentHeader, 'BAKE-MAPS/0.2 (address search)');
+        request.headers.set(HttpHeaders.acceptLanguageHeader, 'ru,kk,en;q=0.8');
+        final response = await request.close().timeout(const Duration(seconds: 20));
+        final body = await response.transform(utf8.decoder).join();
+        if (response.statusCode != HttpStatus.ok) {
+          throw HttpException('Nominatim HTTP \${response.statusCode}');
+        }
+        final decoded = jsonDecode(body) as List<dynamic>;
+        for (final item in decoded.whereType<Map<String, dynamic>>()) {
+          final lat = double.tryParse(item['lat']?.toString() ?? '');
+          final lon = double.tryParse(item['lon']?.toString() ?? '');
+          if (lat == null || lon == null) continue;
+          final address = item['address'] as Map<String, dynamic>? ?? {};
+          final displayName = item['name']?.toString() ??
+              address['neighbourhood']?.toString() ??
+              address['suburb']?.toString() ??
+              item['display_name']?.toString() ?? query;
+          merged.add({
+            'type': 'Feature',
+            'properties': {
+              'name': displayName,
+              'street': address['road']?.toString(),
+              'housenumber': address['house_number']?.toString(),
+              'district': address['neighbourhood']?.toString() ?? address['suburb']?.toString(),
+              'city': address['city']?.toString() ?? address['town']?.toString() ?? address['village']?.toString(),
+              'local': false,
+              'source': 'Nominatim',
+            },
+            'geometry': {'type': 'Point', 'coordinates': [lon, lat]},
+          });
+        }
       }
       if (!mounted) return;
-      setState(() => _addressResults = merged.take(20).toList());
+      merged.sort((a, b) => _distanceToFeature(a).compareTo(_distanceToFeature(b)));
+      setState(() => _addressResults = merged.take(30).toList());
       if (merged.isEmpty) _showMessage('Адрес не найден. Уточните улицу и номер дома.');
     } catch (error) {
       if (mounted) {
