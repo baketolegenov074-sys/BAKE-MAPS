@@ -7,188 +7,32 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
-
-void main() { WidgetsFlutterBinding.ensureInitialized(); runApp(const AdminApp()); }
-
-class AdminApp extends StatelessWidget {
-  const AdminApp({super.key});
-  @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'BAKE MAPS ADMIN', debugShowCheckedModeBanner: false,
-    theme: ThemeData(brightness: Brightness.dark, scaffoldBackgroundColor: const Color(0xFF101216),
-      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFF2C94C), brightness: Brightness.dark), useMaterial3: true),
-    home: const AdminScreen(),
-  );
-}
-
-class AdminScreen extends StatefulWidget {
-  const AdminScreen({super.key});
-  @override
-  State<AdminScreen> createState() => _AdminScreenState();
-}
-
-class _AdminScreenState extends State<AdminScreen> {
-  String? _style, _error;
-  bool _busy = false;
-  bool _mapLoaded = false;
-  static const String _mapFileName = 'kazakhstan.pmtiles';
-  LatLng? _point;
-  final List<Map<String, dynamic>> _features = [];
-
-  @override
-  void initState() { super.initState(); _readChanges(); _loadLocalMapIfPresent(); }
-
-  Future<void> _readChanges() async {
-    try {
-      final dir = await getApplicationDocumentsDirectory();
-      final file = File('${dir.path}/BAKE_MAPS_ADMIN/changes.geojson');
-      if (await file.exists()) {
-        final json = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-        final list = json['features'];
-        if (list is List) _features.addAll(list.whereType<Map>().map((e) => Map<String, dynamic>.from(e)));
-      }
-      if (mounted) setState(() {});
-    } catch (e) { if (mounted) setState(() => _error = 'Ошибка чтения правок: $e'); }
-  }
-
-  Future<void> _loadLocalMapIfPresent() async {
-    try {
-      final dir = await getApplicationDocumentsDirectory();
-      final file = File('${dir.path}/BAKE_MAPS/$_mapFileName');
-      if (await file.exists() && await file.length() > 0) {
-        await _applyLocalMap(file);
-      }
-    } catch (e) {
-      if (mounted) setState(() => _error = 'Ошибка открытия сохранённой карты: $e');
-    }
-  }
-
-  Future<void> _applyLocalMap(File mapFile) async {
-    final style = jsonDecode(await rootBundle.loadString('assets/styles/bake-maps.json'))
-        as Map<String, dynamic>;
-    final sources = style['sources'] as Map<String, dynamic>;
-    (sources['bake-kazakhstan'] as Map<String, dynamic>)['url'] =
-        'pmtiles://${Uri.file(mapFile.path)}';
-    if (!mounted) return;
-    setState(() {
-      _style = jsonEncode(style);
-      _point = null;
-      _mapLoaded = false;
-      _error = null;
-    });
-  }
-
-  Future<void> _openMap() async {
-    if (_busy) return;
-    final selected = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: const ['pmtiles'],
-    );
-    if (selected.isEmpty) return;
-    final path = selected.first.path;
-    if (path == null) {
-      setState(() => _error = 'Не удалось получить доступ к выбранному файлу.');
-      return;
-    }
-
-    setState(() { _busy = true; _error = null; });
-    try {
-      final source = File(path);
-      if (!await source.exists()) throw const FileSystemException('Файл не найден.');
-      final handle = await source.open();
-      final magic = await handle.read(7);
-      await handle.close();
-      if (ascii.decode(magic, allowInvalid: true) != 'PMTiles') {
-        throw const FormatException('Выбран не PMTiles. Сначала распакуйте ZIP.');
-      }
-
-      final dir = await getApplicationDocumentsDirectory();
-      final folder = Directory('${dir.path}/BAKE_MAPS');
-      await folder.create(recursive: true);
-      final destination = File('${folder.path}/$_mapFileName');
-      final temporary = File('${destination.path}.part');
-      if (await temporary.exists()) await temporary.delete();
-      await source.openRead().pipe(temporary.openWrite());
-      if (await destination.exists()) await destination.delete();
-      final imported = await temporary.rename(destination.path);
-      await _applyLocalMap(imported);
-    } catch (e) {
-      if (mounted) setState(() => _error = 'Не удалось подключить PMTiles: $e');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  void _tap(Point<double> _, LatLng coordinate) => setState(() => _point = coordinate);
-
-  Future<void> _savePoint() async {
-    final point = _point;
-    if (point == null) return;
-    final input = TextEditingController();
-    final name = await showDialog<String>(context: context, builder: (context) => AlertDialog(
-      title: const Text('Новый объект BAKE'),
-      content: TextField(controller: input, autofocus: true, decoration: const InputDecoration(labelText: 'Название')),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Отмена')),
-        FilledButton(onPressed: () => Navigator.pop(context, input.text.trim()), child: const Text('Сохранить')),
-      ],
-    ));
-    input.dispose();
-    if (name == null || name.isEmpty) return;
-    _features.add({
-      'type': 'Feature',
-      'properties': {'name': name, 'source': 'BAKE ADMIN', 'created_at': DateTime.now().toUtc().toIso8601String()},
-      'geometry': {'type': 'Point', 'coordinates': [point.longitude, point.latitude]},
-    });
-    await _persist();
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _persist() async {
-    final dir = await getApplicationDocumentsDirectory();
-    final folder = Directory('${dir.path}/BAKE_MAPS_ADMIN');
-    await folder.create(recursive: true);
-    await File('${folder.path}/changes.geojson').writeAsString(
-      jsonEncode({'type': 'FeatureCollection', 'features': _features}), flush: true);
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Правка сохранена локально')));
-  }
-
-  Future<void> _undo() async {
-    if (_features.isEmpty) return;
-    _features.removeLast(); await _persist(); if (mounted) setState(() {});
-  }
-
-  @override
-  void dispose() { super.dispose(); }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(body: Stack(children: [
-    if (_style != null) MapLibreMap(
-      key: ValueKey(_style), styleString: _style!,
-      initialCameraPosition: const CameraPosition(target: LatLng(48.0196, 66.9237), zoom: 4.1),
-      minMaxZoomPreference: const MinMaxZoomPreference(2, 20), compassEnabled: true,
-      attributionEnabled: true, onMapClick: _tap,
-      onStyleLoadedCallback: () { if (mounted) setState(() => _mapLoaded = true); },
-    ) else const Center(child: Text('Откройте файл карты Казахстана PMTiles')),
-    SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          const Expanded(child: Text('BAKE MAPS ADMIN', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900))),
-          IconButton(onPressed: _busy ? null : _openMap, icon: _busy
-            ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
-            : const Icon(Icons.folder_open), tooltip: 'Выбрать PMTiles'),
-          IconButton(onPressed: _features.isEmpty ? null : _undo, icon: const Icon(Icons.undo), tooltip: 'Отменить последнюю правку'),
-        ]),
-        if (_error != null) Material(color: Colors.red.withValues(alpha: .15), child: Padding(padding: const EdgeInsets.all(8), child: Text(_error!))),
-        if (_point != null) Card(child: Padding(padding: const EdgeInsets.all(10), child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Выбранная точка'), Text('${_point!.latitude.toStringAsFixed(6)}, ${_point!.longitude.toStringAsFixed(6)}'),
-            const SizedBox(height: 8), FilledButton.icon(onPressed: _savePoint, icon: const Icon(Icons.add_location_alt), label: const Text('Добавить объект BAKE')),
-          ],
-        ))),
-      ],
-    ))),
-    if (_style != null && !_mapLoaded && _error == null)
-      const Center(child: CircularProgressIndicator()),
-  ]));
-}
+void main(){WidgetsFlutterBinding.ensureInitialized();runApp(const AdminApp());}
+class AdminApp extends StatelessWidget{const AdminApp({super.key});@override Widget build(BuildContext c)=>MaterialApp(title:'BAKE MAPS ADMIN',debugShowCheckedModeBanner:false,theme:ThemeData(brightness:Brightness.dark,colorScheme:ColorScheme.fromSeed(seedColor:const Color(0xfff2c94c),brightness:Brightness.dark),useMaterial3:true),home:const AdminScreen());}
+class Kind{final String id,title,geometry;final IconData icon;const Kind(this.id,this.title,this.geometry,this.icon);}
+const kinds=[
+Kind('camera','Камера','Point',Icons.videocam),Kind('street','Улица / дорога','LineString',Icons.add_road),Kind('sidewalk','Пешеходная дорожка','LineString',Icons.directions_walk),Kind('bus_stop','Остановка','Point',Icons.directions_bus),Kind('house_number','Номер дома','Point',Icons.home),Kind('building','Здание','Polygon',Icons.apartment),Kind('district','Микрорайон / район','Polygon',Icons.location_city),Kind('school','Школа','Point',Icons.school),Kind('hospital','Больница','Point',Icons.local_hospital),Kind('parking','Парковка','Polygon',Icons.local_parking),Kind('shop','Магазин / объект','Point',Icons.store),Kind('traffic_light','Светофор','Point',Icons.traffic),Kind('crossing','Переход','LineString',Icons.directions_walk),Kind('park','Парк / зелёная зона','Polygon',Icons.park)];
+class AdminScreen extends StatefulWidget{const AdminScreen({super.key});@override State<AdminScreen> createState()=>_AdminState();}
+class _AdminState extends State<AdminScreen>{
+String? style,error;bool busy=false,loaded=false;static const mapName='kazakhstan.pmtiles';final features=<Map<String,dynamic>>[];final vertices=<LatLng>[];Kind? drawing;
+Future<File> changesFile()async{final d=await getApplicationDocumentsDirectory();final f=Directory(d.path+'/BAKE_MAPS_ADMIN');await f.create(recursive:true);return File(f.path+'/changes.geojson');}
+@override void initState(){super.initState();readChanges();loadMap();}
+Future<void> readChanges()async{try{final f=await changesFile();if(await f.exists()){final j=jsonDecode(await f.readAsString());if(j['features'] is List)features.addAll((j['features'] as List).whereType<Map>().map((e)=>Map<String,dynamic>.from(e)));}if(mounted)setState((){});}catch(e){if(mounted)setState(()=>error='Ошибка чтения: '+e.toString());}}
+Future<void> loadMap()async{try{final d=await getApplicationDocumentsDirectory();final f=File(d.path+'/BAKE_MAPS/'+mapName);if(await f.exists())await applyMap(f);}catch(e){if(mounted)setState(()=>error=e.toString());}}
+Future<void> applyMap(File file)async{final s=jsonDecode(await rootBundle.loadString('assets/styles/bake-maps.json')) as Map<String,dynamic>;final src=s['sources'] as Map<String,dynamic>;src['bake-kazakhstan']['url']='pmtiles://'+Uri.file(file.path).toString();src['bake-admin-edits']={'type':'geojson','data':{'type':'FeatureCollection','features':features}};(s['layers'] as List).addAll([
+{'id':'bake-edit-fill','type':'fill','source':'bake-admin-edits','filter':['==',['geometry-type'],'Polygon'],'paint':{'fill-color':'#e9b83f','fill-opacity':0.22}},
+{'id':'bake-edit-line','type':'line','source':'bake-admin-edits','filter':['==',['geometry-type'],'LineString'],'paint':{'line-color':'#f2c94c','line-width':4}},
+{'id':'bake-edit-point','type':'circle','source':'bake-admin-edits','filter':['==',['geometry-type'],'Point'],'paint':{'circle-radius':7,'circle-color':'#f2c94c','circle-stroke-color':'#171717','circle-stroke-width':2}},
+{'id':'bake-edit-label','type':'symbol','source':'bake-admin-edits','layout':{'text-field':['coalesce',['get','number'],['get','name'],''],'text-size':12,'text-offset':[0,1.2],'text-anchor':'top'},'paint':{'text-color':'#fff','text-halo-color':'#171717','text-halo-width':1.5}}]);
+if(mounted)setState((){style=jsonEncode(s);loaded=false;error=null;});}
+Future<void> refresh()async{if(style==null)return;final s=jsonDecode(style!) as Map<String,dynamic>;s['sources']['bake-admin-edits']['data']={'type':'FeatureCollection','features':features};if(mounted)setState(()=>style=jsonEncode(s));}
+Future<void> openMap()async{if(busy)return;final p=await FilePicker.pickFiles(type:FileType.custom,allowedExtensions:['pmtiles']);if(p==null||p.files.isEmpty||p.files.first.path==null)return;setState(()=>busy=true);try{final f=File(p.files.first.path!);final h=await f.open();final m=await h.read(7);await h.close();if(ascii.decode(m,allowInvalid:true)!='PMTiles')throw const FormatException('Это не PMTiles');final d=await getApplicationDocumentsDirectory();final dir=Directory(d.path+'/BAKE_MAPS');await dir.create(recursive:true);final tmp=File(dir.path+'/'+mapName+'.part');await f.openRead().pipe(tmp.openWrite());final dst=File(dir.path+'/'+mapName);if(await dst.exists())await dst.delete();await applyMap(await tmp.rename(dst.path));}catch(e){if(mounted)setState(()=>error=e.toString());}finally{if(mounted)setState(()=>busy=false);}}
+void tap(Point<double> _,LatLng p){if(drawing!=null){setState(()=>vertices.add(p));}else{showCatalogue(p);}}
+Future<void> showCatalogue(LatLng p)async{await showModalBottomSheet(context:context,isScrollControlled:true,builder:(ctx)=>SafeArea(child:Padding(padding:const EdgeInsets.all(12),child:Column(mainAxisSize:MainAxisSize.min,children:[const Text('Каталог объектов',style:TextStyle(fontSize:19,fontWeight:FontWeight.bold)),const SizedBox(height:12),GridView.builder(shrinkWrap:true,itemCount:kinds.length,gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:3,childAspectRatio:1.2,crossAxisSpacing:7,mainAxisSpacing:7),itemBuilder:(c,i){final k=kinds[i];return InkWell(onTap:(){Navigator.pop(ctx);begin(k,p);},child:Container(decoration:BoxDecoration(color:const Color(0xff292f39),borderRadius:BorderRadius.circular(12)),padding:const EdgeInsets.all(7),child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[Icon(k.icon,color:const Color(0xfff2c94c)),Text(k.title,textAlign:TextAlign.center,style:const TextStyle(fontSize:11)),Text(k.geometry=='Point'?'Точка':k.geometry=='LineString'?'Линия':'Контур',style:const TextStyle(fontSize:9,color:Colors.white54))])));} )]))));}
+void begin(Kind k,LatLng p){if(k.geometry=='Point'){edit(k,[p]);}else{setState((){drawing=k;vertices..clear()..add(p);});}}
+Future<void> finish()async{final k=drawing;if(k==null)return;final min=k.geometry=='LineString'?2:3;if(vertices.length<min){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Нужно минимум '+min.toString()+' точки')));return;}final pts=List<LatLng>.from(vertices);setState((){drawing=null;vertices.clear();});await edit(k,pts);}
+Future<void> edit(Kind k,List<LatLng> pts)async{final n=TextEditingController(),num=TextEditingController(),note=TextEditingController();final house=k.id=='house_number';final r=await showDialog<Map<String,String>>(context:context,builder:(c)=>AlertDialog(title:Text(k.title),content:Column(mainAxisSize:MainAxisSize.min,children:[if(house)TextField(controller:num,autofocus:true,decoration:const InputDecoration(labelText:'Номер дома *')),TextField(controller:n,autofocus:!house,decoration:InputDecoration(labelText:house?'Улица (необязательно)':'Название *')),TextField(controller:note,decoration:const InputDecoration(labelText:'Примечание'))]),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Отмена')),FilledButton(onPressed:(){if((house&&num.text.trim().isEmpty)||(!house&&n.text.trim().isEmpty))return;Navigator.pop(c,{'name':n.text.trim(),'number':num.text.trim(),'note':note.text.trim()});},child:const Text('Сохранить'))]));n.dispose();num.dispose();note.dispose();if(r==null)return;final coords=pts.map((p)=>[p.longitude,p.latitude]).toList();final geom=k.geometry=='Point'?{'type':'Point','coordinates':coords.first}:k.geometry=='LineString'?{'type':'LineString','coordinates':coords}:{'type':'Polygon','coordinates':[ [...coords,coords.first] ]};features.add({'type':'Feature','id':'bake-'+DateTime.now().microsecondsSinceEpoch.toString(),'properties':{'kind':k.id,'kind_label':k.title,'name':r['name'],'number':r['number'],'note':r['note'],'source':'BAKE ADMIN','created_at':DateTime.now().toUtc().toIso8601String()},'geometry':geom});await persist();await refresh();}
+Future<void> persist()async{final f=await changesFile();await f.writeAsString(jsonEncode({'type':'FeatureCollection','features':features}),flush:true);if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Сохранено в ADMIN')));}
+Future<void> undo()async{if(features.isEmpty)return;features.removeLast();await persist();await refresh();}
+Future<void> objects()async{await showModalBottomSheet(context:context,isScrollControlled:true,builder:(ctx)=>SafeArea(child:SizedBox(height:MediaQuery.of(ctx).size.height*.7,child:Column(children:[const Padding(padding:EdgeInsets.all(15),child:Text('Объекты BAKE',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold))),Expanded(child:ListView.builder(itemCount:features.length,itemBuilder:(c,i){final p=features[i]['properties'] as Map<String,dynamic>;final title=(p['number']??'').toString().isNotEmpty?'Дом '+p['number'].toString():(p['name']??p['kind_label']??'Объект').toString();return ListTile(title:Text(title),subtitle:Text((p['kind_label']??'').toString()),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()async{Navigator.pop(ctx);features.removeAt(i);await persist();await refresh();}));}))]))));}
+@override Widget build(BuildContext c)=>Scaffold(body:Stack(children:[if(style!=null)MapLibreMap(key:ValueKey(style),styleString:style!,initialCameraPosition:const CameraPosition(target:LatLng(48.0196,66.9237),zoom:4.1),minMaxZoomPreference:const MinMaxZoomPreference(2,20),compassEnabled:true,attributionEnabled:true,onMapClick:tap,onStyleLoadedCallback:(){if(mounted)setState(()=>loaded=true);})else const Center(child:Text('Откройте PMTiles Казахстана')),SafeArea(child:Padding(padding:const EdgeInsets.all(10),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[Row(children:[const Expanded(child:Text('BAKE MAPS ADMIN',style:TextStyle(fontSize:18,fontWeight:FontWeight.w900))),IconButton(onPressed:busy?null:openMap,icon:busy?const CircularProgressIndicator():const Icon(Icons.folder_open)),IconButton(onPressed:objects,icon:const Icon(Icons.list_alt)),IconButton(onPressed:features.isEmpty?null:undo,icon:const Icon(Icons.undo))]),if(error!=null)Text(error!,style:const TextStyle(color:Colors.redAccent)),if(drawing!=null)Card(child:Row(children:[Expanded(child:Padding(padding:const EdgeInsets.all(8),child:Text(drawing!.title+' · вершин: '+vertices.length.toString()))),TextButton(onPressed:()=>setState((){drawing=null;vertices.clear();}),child:const Text('Отмена')),FilledButton(onPressed:finish,child:const Text('Завершить'))]))]))),if(style!=null&&!loaded&&error==null)const Center(child:CircularProgressIndicator())]));}
