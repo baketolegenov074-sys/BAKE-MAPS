@@ -68,7 +68,7 @@ jobs:
               '            dimension = "edition"',
               '            applicationIdSuffix = ".admin"',
               '            versionNameSuffix = "-admin"',
-              '            resValue("string", "app_name", "BAKE MAPS АДМИН")',
+              '            resValue("string", "app_name", "АДМИН")',
               '        }',
               '    }',
               ''
