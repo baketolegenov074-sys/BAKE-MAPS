@@ -681,7 +681,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final picture=recorder.endRecording();final image=await picture.toImage(40,40);final data=await image.toByteData(format:ui.ImageByteFormat.png);picture.dispose();image.dispose();if(data!=null)await controller.addImage(name,data.buffer.asUint8List());
   }
   Future<void> _registerMapObjectImages() async {
-    await _registerBusStopImage();await _registerMapObjectIcon('bake_camera','C');await _registerMapObjectIcon('bake_traffic_light','',trafficLight:true);await _registerMapObjectIcon('bake_speed_bump','≋');
+    await _registerBusStopImage();await _registerMapObjectIcon('bake_camera','📷');await _registerMapObjectIcon('bake_traffic_light','',trafficLight:true);await _registerMapObjectIcon('bake_speed_bump','≋');
     await _registerMapObjectIcon('bake_sign_stop','STOP',roadSign:true);
     await _registerMapObjectIcon('bake_sign_yield','▼',roadSign:true);
     await _registerMapObjectIcon('bake_sign_no_entry','−',roadSign:true);
