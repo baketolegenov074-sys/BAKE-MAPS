@@ -40,6 +40,7 @@ jobs:
         run: |
           mkdir -p android/app/src/main/kotlin/com/bakemaps/bake_maps
           cp tools/admin_android/MainActivity.kt android/app/src/main/kotlin/com/bakemaps/bake_maps/MainActivity.kt
+          cp tools/admin_android/SharedEditsProvider.kt android/app/src/main/kotlin/com/bakemaps/bake_maps/SharedEditsProvider.kt
           cp tools/admin_android/PmtilesSafRangeServer.kt android/app/src/main/kotlin/com/bakemaps/bake_maps/PmtilesSafRangeServer.kt
           python3 - <<'PY'
           from pathlib import Path
