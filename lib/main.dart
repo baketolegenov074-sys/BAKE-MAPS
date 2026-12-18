@@ -68,12 +68,20 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
       .replaceAll('№', ' ')
       .replaceAll(RegExp(r'[^а-яa-z0-9/]+'), ' ')
       .trim()
-      .replaceAll(RegExp(r'\\s+'), ' ');
+      .replaceAll(RegExp(r'\s+'), ' ');
 
   String _normalizeMicrodistrictQuery(String value) {
     final normalized = _normalizeLocalQuery(value);
     // Rewrite only explicit microdistrict queries, never ordinary numbers.
-    final match = RegExp(r'^(?:мкр\\s*)?(\\d{1,2})\\s*(?:-й|-ый|-ой|-ші)?\\s*(?:мкр|микрорайон|шағын ауданы?)  // must resolve neighborhood names through the geocoders and OSM data.
+    final match = RegExp(
+      r'^(?:мкр\s*)?(\d{1,2})\s*(?:-й|-ый|-ой|-ші)?\s*(?:мкр|микрорайон|шағын ауданы?)$',
+    ).firstMatch(normalized);
+    if (match == null) return value.trim();
+    return '${match.group(1)}-й микрорайон';
+  }
+
+  // Neighborhoods must be resolved through geocoders and OSM data.
+  // Do not return guessed or manually pinned coordinates.
   List<Map<String, dynamic>> _localAddressResults(String query) => const [];
 
   MapLibreMapController? _mapController;
