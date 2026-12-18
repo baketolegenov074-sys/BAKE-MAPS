@@ -46,7 +46,7 @@ jobs:
           p = Path('android/app/build.gradle.kts')
           s = p.read_text()
           marker = '    defaultConfig {'
-          flavor = "\\n".join([
+          flavor = "\n".join([
               '    flavorDimensions += "edition"',
               '    productFlavors {',
               '        create("admin") {',
