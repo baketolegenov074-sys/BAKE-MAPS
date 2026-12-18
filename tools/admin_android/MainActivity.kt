@@ -22,7 +22,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(engine)
         MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
-                "hasSharedFolder" -> { result.success(sharedRoot()?.exists() == true) }
+                "hasSharedFolder" -> { result.success(sharedRoot()?.exists() == true || readAdminSharedEdits() != null) }
                 "selectPmtiles" -> {
                     if (pending != null) { result.error("BUSY", "Picker already open", null); return@setMethodCallHandler }
                     pending = result
@@ -44,7 +44,8 @@ class MainActivity : FlutterActivity() {
                     try {
                         val root = sharedRoot()
                         val file = root?.findFile("changes.geojson")
-                        result.success(if (file != null && file.isFile) contentResolver.openInputStream(file.uri)?.bufferedReader()?.use { it.readText() } else null)
+                        val local = if (file != null && file.isFile) contentResolver.openInputStream(file.uri)?.bufferedReader()?.use { it.readText() } else null
+                        result.success(local ?: readAdminSharedEdits())
                     } catch (e: Exception) { result.error("SHARED_READ_FAILED", e.message, null) }
                 }
                 "writeSharedEdits" -> {
@@ -65,6 +66,18 @@ class MainActivity : FlutterActivity() {
     private fun sharedRoot(): DocumentFile? {
         val raw = getSharedPreferences(PREFS, MODE_PRIVATE).getString(TREE_URI, null) ?: return null
         return DocumentFile.fromTreeUri(this, Uri.parse(raw))
+    }
+
+    // The standard app reads the ADMIN app's saved GeoJSON through its read-only provider.
+    // SAF folder grants are app-specific, so this avoids asking the user to select the folder twice.
+    private fun readAdminSharedEdits(): String? {
+        if (packageName.endsWith(".admin")) return null
+        return try {
+            val uri = Uri.parse("content://com.bakemaps.bake_maps.admin.shared-edits/changes")
+            contentResolver.call(uri, "readSharedEdits", null, null)?.getString("json")
+        } catch (_: Exception) {
+            null
+        }
     }
     @Deprecated("Retained for Android compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
