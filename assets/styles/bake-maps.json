@@ -1826,11 +1826,11 @@
             "zoom"
           ],
           12,
-          0.7,
+          0.12,
           16,
-          0.9,
+          0.15,
           19,
-          1
+          0.18
         ],
         "icon-anchor": "center",
         "icon-allow-overlap": true,
