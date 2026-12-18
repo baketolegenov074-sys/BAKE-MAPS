@@ -47,7 +47,11 @@ jobs:
           s = p.read_text()
           dep_marker = 'dependencies {'
           if 'androidx.documentfile:documentfile' not in s:
-              s = s.replace(dep_marker, dep_marker + '\n    implementation("androidx.documentfile:documentfile:1.0.1")', 1)
+              dependency = '    implementation("androidx.documentfile:documentfile:1.0.1")'
+              if dep_marker in s:
+                  s = s.replace(dep_marker, dep_marker + '\n' + dependency, 1)
+              else:
+                  s += '\n\ndependencies {\n' + dependency + '\n}\n'
           marker = '    defaultConfig {'
           features = "\n".join([
               '    buildFeatures {',
