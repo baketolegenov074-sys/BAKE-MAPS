@@ -335,7 +335,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
     try {
       var merged = <Map<String, dynamic>>[...localResults];
-      String? photonError;
       try {
         final uri = Uri.https('photon.komoot.io', '/api/', {
           'q': photonQuery,
@@ -387,7 +386,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
           if (!duplicate) merged.add(feature);
         }
       } catch (error) {
-        photonError = error.toString();
+        // Try Nominatim if Photon is unavailable.
       }
 
       if (merged.isEmpty) {
