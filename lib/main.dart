@@ -51,14 +51,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
       'https://demotiles.maplibre.org/style.json';
   static const String _mapFileName = 'kazakhstan.pmtiles';
 
-
-  static const List<List<double>> _kostanayStreetCoordinates = [
-    [69.581950, 42.384500],
-    [69.582172, 42.386980],
-    [69.582250, 42.387850],
-    [69.582600, 42.391800],
-  ];
-
   static const double _school88Longitude = 69.580555;
   static const double _school88Latitude = 42.389204;
 
@@ -632,47 +624,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
       }
     } catch (_) {
     }
-
-    final localStreetSource = sources['bake-local-street-label'] as Map<String, dynamic>?;
-    if (localStreetSource != null) {
-      localStreetSource['data'] = {
-        'type': 'FeatureCollection',
-        'features': [{
-          'type': 'Feature',
-          'properties': {'name': 'ул. Костанай'},
-          'geometry': {
-            'type': 'LineString',
-            'coordinates': _kostanayStreetCoordinates,
-          },
-        }],
-      };
-    }
-    final styleLayers = style['layers'] as List<dynamic>;
-    Map<String, dynamic>? streetLayer;
-    for (final layer in styleLayers.whereType<Map<String, dynamic>>()) {
-      if (layer['id'] == 'bake-local-street-label') {
-        streetLayer = layer;
-        break;
-      }
-    }
-    if (streetLayer != null) {
-      final layout = streetLayer['layout'] as Map<String, dynamic>;
-      layout['symbol-placement'] = 'line';
-      layout['text-rotation-alignment'] = 'map';
-      layout['text-field'] = ['get', 'name'];
-      layout['text-font'] = ['Open Sans Regular'];
-      layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 11, 9, 15, 12, 17, 13];
-      layout['text-max-angle'] = 30;
-      layout['text-padding'] = 2;
-      layout.remove('text-anchor');
-      layout.remove('text-allow-overlap');
-      layout.remove('text-ignore-placement');
-      final paint = streetLayer['paint'] as Map<String, dynamic>;
-      paint['text-color'] = '#514B68';
-      paint['text-halo-color'] = '#F8FAFC';
-      paint['text-halo-width'] = 1.5;
-    }
-
     sources['bake-school-88'] = {
       'type': 'geojson',
       'data': {
