@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
@@ -85,8 +84,8 @@ class _AdminScreenState extends State<AdminScreen> {
       type: FileType.custom,
       allowedExtensions: const ['pmtiles'],
     );
-    if (selected == null || selected.files.isEmpty) return;
-    final path = selected.files.first.path;
+    if (selected.isEmpty) return;
+    final path = selected.first.path;
     if (path == null) {
       setState(() => _error = 'Не удалось получить доступ к выбранному файлу.');
       return;
