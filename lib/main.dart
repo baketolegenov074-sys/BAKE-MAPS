@@ -145,7 +145,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> {
   String _normalizeMicrodistrictQuery(String value) {
     final normalized = _normalizeLocalQuery(value);
     // Rewrite only explicit microdistrict queries, never ordinary numbers.
-    final match = RegExp(r'^(?:мкр\\s*)?(\\d{1,2})\\s*(?:-й|-ый|-ой|-ші)?\\s*(?:мкр|микрорайон|шағын ауданы?)$').firstMatch(normalized);
+    final match = RegExp(r'^(?:мкр\s*)?(\d{1,2})\s*(?:-й|-ый|-ой|-ші)?\s*(?:мкр|микрорайон|шағын ауданы?)$').firstMatch(normalized);
     if (match == null) return value.trim();
     return '${match.group(1)}-й микрорайон';
   }
