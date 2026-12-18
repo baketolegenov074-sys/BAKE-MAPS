@@ -270,7 +270,7 @@ Widget build(BuildContext c) => Scaffold(
       else
         const Center(child: Text('Откройте PMTiles Казахстана')),
       Positioned(
-        top: 0,
+        top: -8,
         left: 0,
         right: 0,
         child: SafeArea(
