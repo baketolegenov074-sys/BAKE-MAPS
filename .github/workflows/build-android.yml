@@ -84,6 +84,20 @@ jobs:
               p.write_text(s)
           PY
 
+      - name: Register ADMIN shared-edits provider
+        run: |
+          mkdir -p android/app/src/admin
+          cat > android/app/src/admin/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application>
+                  <provider
+                      android:name="com.bakemaps.bake_maps.SharedEditsProvider"
+                      android:authorities="com.bakemaps.bake_maps.admin.shared-edits"
+                      android:exported="true" />
+              </application>
+          </manifest>
+          EOF
+
       - name: Add Android location permissions
         run: |
           python3 - <<'PY'
