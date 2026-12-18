@@ -7,7 +7,7 @@ on:
       - bake-maps-dev
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: bake-maps-android
@@ -195,3 +195,14 @@ jobs:
           path: build/app/outputs/flutter-apk/app-admin-release.apk
           if-no-files-found: error
           retention-days: 7
+
+      - name: Publish latest APKs in GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: BAKE MAPS — latest APKs
+          make_latest: true
+          files: |
+            build/app/outputs/flutter-apk/app-standard-release.apk
+            build/app/outputs/flutter-apk/app-admin-release.apk
+          overwrite_files: true
