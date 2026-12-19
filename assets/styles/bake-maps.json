@@ -149,7 +149,11 @@
           12,
           2.8,
           16,
-          7
+          7,
+          19,
+          10,
+          22,
+          14
         ],
         "line-opacity": 0.92
       }
@@ -223,6 +227,39 @@
             "tertiary",
             2.6,
             1.8
+          ],
+          16,
+          [
+            "match",
+            ["get", "class"],
+            "motorway", 9,
+            "trunk", 8,
+            "primary", 7,
+            "secondary", 5.8,
+            "tertiary", 4.8,
+            3.4
+          ],
+          19,
+          [
+            "match",
+            ["get", "class"],
+            "motorway", 14,
+            "trunk", 12,
+            "primary", 10,
+            "secondary", 8,
+            "tertiary", 6.5,
+            4.8
+          ],
+          22,
+          [
+            "match",
+            ["get", "class"],
+            "motorway", 20,
+            "trunk", 17,
+            "primary", 14,
+            "secondary", 11,
+            "tertiary", 9,
+            7
           ]
         ],
         "line-opacity": 0.96
