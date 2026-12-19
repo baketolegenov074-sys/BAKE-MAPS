@@ -986,10 +986,20 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   }
 
   Future<void> _reloadSharedMapAfterResume() async {
-    if (_hasLocalMap) {
-      await _loadLocalMapIfPresent();
-    } else {
-      await _loadSharedEdits();
+    await _loadSharedEdits();
+    if (!_hasLocalMap || !_mapLoaded) return;
+    final controller = _mapController;
+    if (controller == null) return;
+    try {
+      await controller.setGeoJsonSource(
+        'bake-admin-edits',
+        {
+          'type': 'FeatureCollection',
+          'features': _featuresForMap(_sharedFeatures),
+        },
+      );
+    } catch (_) {
+      // Keep the current map visible if the source is temporarily unavailable.
     }
   }
 
