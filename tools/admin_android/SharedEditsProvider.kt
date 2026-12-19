@@ -6,6 +6,8 @@ import android.content.Context
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import java.io.File
 import androidx.documentfile.provider.DocumentFile
 
 /**
@@ -32,6 +34,18 @@ class SharedEditsProvider : ContentProvider() {
         } catch (_: Exception) {
             Bundle()
         }
+    }
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        if (mode != "r" || uri.lastPathSegment != "kazakhstan.pmtiles") {
+            throw java.io.FileNotFoundException("Unsupported shared file")
+        }
+        val ctx = context ?: throw java.io.FileNotFoundException("Provider unavailable")
+        val archive = File(ctx.filesDir, "BAKE_MAPS/kazakhstan.pmtiles")
+        if (!archive.isFile || archive.length() <= 0L) {
+            throw java.io.FileNotFoundException("ADMIN has not imported Kazakhstan PMTiles")
+        }
+        return ParcelFileDescriptor.open(archive, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null

@@ -93,7 +93,8 @@ jobs:
                   <provider
                       android:name="com.bakemaps.bake_maps.SharedEditsProvider"
                       android:authorities="com.bakemaps.bake_maps.admin.shared-edits"
-                      android:exported="true" />
+                      android:exported="true"
+                      android:grantUriPermissions="false" />
               </application>
           </manifest>
           EOF

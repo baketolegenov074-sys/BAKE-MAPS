@@ -90,6 +90,15 @@ class MainActivity : FlutterActivity() {
         }
     }
     private fun startPmtilesFromSavedFolder(): String? {
+        // The standard app reads the PMTiles archive owned by ADMIN through its provider.
+        if (!packageName.endsWith(".admin")) {
+            val uri = Uri.parse("content://com.bakemaps.bake_maps.admin.shared-edits/kazakhstan.pmtiles")
+            server?.close()
+            val next = PmtilesSafRangeServer(contentResolver, uri)
+            val url = next.start()
+            server = next
+            return url
+        }
         val raw = getSharedPreferences(PREFS, MODE_PRIVATE).getString(MAP_TREE_URI, null) ?: return null
         val root = DocumentFile.fromTreeUri(this, Uri.parse(raw)) ?: return null
         val file = findPmtiles(root, 0) ?: return null

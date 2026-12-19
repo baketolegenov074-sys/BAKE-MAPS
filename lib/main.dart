@@ -748,19 +748,24 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   }
 
   Future<void> _loadLocalMapIfPresent() async {
+    // Prefer the archive imported by ADMIN. The old local archive remains a fallback.
+    try {
+      final sharedUrl = await _sharedChannel.invokeMethod<String>('loadPmtilesFromFolder');
+      if (sharedUrl != null && sharedUrl.isNotEmpty) {
+        await _applyLocalMap(sharedUrl);
+        return;
+      }
+    } catch (_) {
+      // Fall back to the previously imported local archive.
+    }
     try {
       final directory = await getApplicationDocumentsDirectory();
       final mapFile = File('${directory.path}/BAKE_MAPS/$_mapFileName');
       if (await mapFile.exists() && await mapFile.length() > 0) {
         await _applyLocalMap('pmtiles://${Uri.file(mapFile.path)}');
-        return;
-      }
-      final url = await _sharedChannel.invokeMethod<String>('loadPmtilesFromFolder');
-      if (url != null && url.isNotEmpty) {
-        await _applyLocalMap(url);
       }
     } catch (_) {
-      // Keep the development map available if local storage cannot be read.
+      // Keep the development map available if neither archive can be read.
     }
   }
 
