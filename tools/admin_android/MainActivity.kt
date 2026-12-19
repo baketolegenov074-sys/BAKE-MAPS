@@ -23,7 +23,12 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(engine)
         MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
-                "hasSharedFolder" -> { result.success(sharedRoot()?.exists() == true || readAdminSharedEdits() != null) }
+                "hasSharedFolder" -> {
+                    result.success(
+                        if (packageName.endsWith(".admin")) sharedRoot()?.exists() == true
+                        else readAdminSharedEdits() != null
+                    )
+                }
                 "selectPmtiles" -> {
                     if (pending != null) { result.error("BUSY", "Picker already open", null); return@setMethodCallHandler }
                     pending = result
@@ -57,10 +62,16 @@ class MainActivity : FlutterActivity() {
                 }
                 "readSharedEdits" -> {
                     try {
-                        val root = sharedRoot()
-                        val file = root?.findFile("changes.geojson")
-                        val local = if (file != null && file.isFile) contentResolver.openInputStream(file.uri)?.bufferedReader()?.use { it.readText() } else null
-                        result.success(local ?: readAdminSharedEdits())
+                        val json = if (packageName.endsWith(".admin")) {
+                            val root = sharedRoot()
+                            val file = root?.findFile("changes.geojson")
+                            if (file != null && file.isFile) {
+                                contentResolver.openInputStream(file.uri)?.bufferedReader()?.use { it.readText() }
+                            } else null
+                        } else {
+                            readAdminSharedEdits()
+                        }
+                        result.success(json)
                     } catch (e: Exception) { result.error("SHARED_READ_FAILED", e.message, null) }
                 }
                 "writeSharedEdits" -> {
