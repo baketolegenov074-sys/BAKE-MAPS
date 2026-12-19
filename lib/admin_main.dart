@@ -154,7 +154,7 @@ Future<void> _addRoadStreet(Point<double> screenPoint,Kind kind)async{
  final controller=mapController;if(controller==null)return;
  try{
   final hits=await controller.queryRenderedFeaturesInRect(Rect.fromCenter(center:Offset(screenPoint.x,screenPoint.y),width:36,height:36),['roads','roads-casing'],null);
-  Map<String,dynamic>? chosen;double best=-1;
+  Map<String,dynamic>? chosen;
   for(final raw in hits){
    if(raw is! Map)continue;
    final feature=Map<String,dynamic>.from(raw);
@@ -166,8 +166,8 @@ Future<void> _addRoadStreet(Point<double> screenPoint,Kind kind)async{
     for(final candidate in coordinates){if(candidate is List&& (line==null||candidate.length>line.length))line=candidate;}
    }
    if(line==null||line.length<2)continue;
-   final length=line.length.toDouble();
-   if(length>best){best=length;chosen={'type':type=='MultiLineString'?'MultiLineString':'LineString','coordinates':type=='MultiLineString'?[line]:line};}
+   chosen={'type':type=='MultiLineString'?'MultiLineString':'LineString','coordinates':type=='MultiLineString'?[line]:line};
+   break;
   }
   if(chosen==null){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Дорога рядом не найдена. Приблизьте карту и нажмите прямо на линию дороги.')));return;}
   final geometry=chosen;
