@@ -149,9 +149,39 @@ Future<void> openMap()async{if(busy)return;final p=await FilePicker.pickFiles(ty
 Future<void> chooseCenter()async{final controller=mapController;final renderObject=_mapKey.currentContext?.findRenderObject();if(controller==null||renderObject is! RenderBox)return;final box=renderObject;final p=await controller.toLatLng(Point<double>(box.size.width/2,box.size.height/2));if(!mounted)return;setState(()=>precisionMode=false);await showCatalogue(p);}
 Future<void> locateMe()async{try{if(!await Geolocator.isLocationServiceEnabled()){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Включите GPS на телефоне.')));return;}var permission=await Geolocator.checkPermission();if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Нет разрешения на определение местоположения.')));return;}final position=await Geolocator.getCurrentPosition(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high));currentPosition=position;await updateGpsMarker(position);final controller=mapController;if(controller!=null)await controller.animateCamera(CameraUpdate.newLatLngZoom(LatLng(position.latitude,position.longitude),16));await gpsSubscription?.cancel();gpsSubscription=Geolocator.getPositionStream(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high,distanceFilter:5)).listen((next){currentPosition=next;updateGpsMarker(next);});}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Не удалось получить GPS: $e')));}}
 Future<void> updateGpsMarker(Position position)async{final controller=mapController;if(controller==null||!loaded)return;final point=LatLng(position.latitude,position.longitude);try{final circle=gpsCircle;if(circle==null){gpsCircle=await controller.addCircle(CircleOptions(geometry:point,circleRadius:9,circleColor:'#168BFF',circleStrokeColor:'#FFFFFF',circleStrokeWidth:3,circleOpacity:1));}else{await controller.updateCircle(circle,CircleOptions(geometry:point));}}catch(_){gpsCircle=null;try{gpsCircle=await controller.addCircle(CircleOptions(geometry:point,circleRadius:9,circleColor:'#168BFF',circleStrokeColor:'#FFFFFF',circleStrokeWidth:3,circleOpacity:1));}catch(__){}}}
-void tap(Point<double> _,LatLng p){if(precisionMode)return;if(!sharedReady){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Сначала подключите общую папку через значок папки.')));return;}if(drawing!=null){setState(()=>vertices.add(p));}else{showCatalogue(p);}}
-Future<void> showCatalogue(LatLng p)async{await showModalBottomSheet(context:context,isScrollControlled:true,builder:(ctx)=>SafeArea(child:Padding(padding:const EdgeInsets.all(12),child:Column(mainAxisSize:MainAxisSize.min,children:[const Text('Каталог объектов',style:TextStyle(fontSize:19,fontWeight:FontWeight.bold)),const SizedBox(height:12),GridView.builder(shrinkWrap:true,itemCount:kinds.length,gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:3,childAspectRatio:1.2,crossAxisSpacing:7,mainAxisSpacing:7),itemBuilder:(c,i){final k=kinds[i];return InkWell(onTap:(){Navigator.pop(ctx);begin(k,p);},child:Container(decoration:BoxDecoration(color:const Color(0xff292f39),borderRadius:BorderRadius.circular(12)),padding:const EdgeInsets.all(7),child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[Icon(k.icon,color:const Color(0xfff2c94c)),Text(k.title,textAlign:TextAlign.center,style:const TextStyle(fontSize:11)),Text(k.geometry=='Point'?'Точка':k.geometry=='LineString'?'Линия':'Контур',style:const TextStyle(fontSize:9,color:Colors.white54))])));} )]))));}
-void begin(Kind k,LatLng p){if(k.geometry=='Point'){edit(k,[p]);}else{setState((){drawing=k;vertices..clear()..add(p);});}}
+void tap(Point<double> screenPoint,LatLng p)async{if(precisionMode)return;if(!sharedReady){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Сначала подключите общую папку через значок папки.')));return;}if(drawing!=null){if(drawing!.id=='street'){await _addRoadStreet(screenPoint,drawing!);}else{setState(()=>vertices.add(p));}}else{showCatalogue(screenPoint,p);}}
+Future<void> _addRoadStreet(Point<double> screenPoint,Kind kind)async{
+ final controller=mapController;if(controller==null)return;
+ try{
+  final hits=await controller.queryRenderedFeaturesInRect(Rect.fromCenter(center:Offset(screenPoint.x,screenPoint.y),width:36,height:36),['roads','roads-casing'],null);
+  Map<String,dynamic>? chosen;double best=-1;
+  for(final raw in hits){
+   if(raw is! Map)continue;
+   final feature=Map<String,dynamic>.from(raw);
+   final geometry=feature['geometry'];if(geometry is! Map)continue;
+   final type=geometry['type'];final coordinates=geometry['coordinates'];
+   List<dynamic>? line;
+   if(type=='LineString'&&coordinates is List)line=coordinates;
+   if(type=='MultiLineString'&&coordinates is List){
+    for(final candidate in coordinates){if(candidate is List&& (line==null||candidate.length>line.length))line=candidate;}
+   }
+   if(line==null||line.length<2)continue;
+   final length=line.length.toDouble();
+   if(length>best){best=length;chosen={'type':type=='MultiLineString'?'MultiLineString':'LineString','coordinates':type=='MultiLineString'?[line]:line};}
+  }
+  if(chosen==null){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Дорога рядом не найдена. Приблизьте карту и нажмите прямо на линию дороги.')));return;}
+  final geometry=chosen;
+  final rawCoords=geometry['coordinates'] as List;
+  final coords=geometry['type']=='MultiLineString'?rawCoords.first as List:rawCoords;
+  final points=<LatLng>[];
+  for(final pair in coords){if(pair is List&&pair.length>=2&&pair[0] is num&&pair[1] is num){points.add(LatLng((pair[1] as num).toDouble(),(pair[0] as num).toDouble()));}}
+  if(points.length<2){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Не удалось прочитать геометрию дороги.')));return;}
+  setState(()=>drawing=null);
+  await edit(kind,points);
+ }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Не удалось привязать улицу к дороге: $e')));}
+}
+Future<void> showCatalogue(Point<double> screenPoint,LatLng p)async{await showModalBottomSheet(context:context,isScrollControlled:true,builder:(ctx)=>SafeArea(child:Padding(padding:const EdgeInsets.all(12),child:Column(mainAxisSize:MainAxisSize.min,children:[const Text('Каталог объектов',style:TextStyle(fontSize:19,fontWeight:FontWeight.bold)),const SizedBox(height:12),GridView.builder(shrinkWrap:true,itemCount:kinds.length,gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:3,childAspectRatio:1.2,crossAxisSpacing:7,mainAxisSpacing:7),itemBuilder:(c,i){final k=kinds[i];return InkWell(onTap:(){Navigator.pop(ctx);begin(k,p,screenPoint);},child:Container(decoration:BoxDecoration(color:const Color(0xff292f39),borderRadius:BorderRadius.circular(12)),padding:const EdgeInsets.all(7),child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[Icon(k.icon,color:const Color(0xfff2c94c)),Text(k.title,textAlign:TextAlign.center,style:const TextStyle(fontSize:11)),Text(k.geometry=='Point'?'Точка':k.geometry=='LineString'?'Линия':'Контур',style:const TextStyle(fontSize:9,color:Colors.white54))])));} )]))));}
+void begin(Kind k,LatLng p,Point<double> screenPoint){if(k.geometry=='Point'){edit(k,[p]);}else if(k.id=='street'){_addRoadStreet(screenPoint,k);}else{setState((){drawing=k;vertices..clear()..add(p);});}}
 Future<void> finish()async{final k=drawing;if(k==null)return;final min=k.geometry=='LineString'?2:3;if(vertices.length<min){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Нужно минимум '+min.toString()+' точки')));return;}final pts=List<LatLng>.from(vertices);setState((){drawing=null;vertices.clear();});await edit(k,pts);}
 Future<void> edit(Kind k,List<LatLng> pts) async {
   final n=TextEditingController();
