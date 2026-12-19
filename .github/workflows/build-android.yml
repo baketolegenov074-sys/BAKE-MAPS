@@ -118,7 +118,7 @@ jobs:
           path = Path('android/app/src/main/AndroidManifest.xml')
           content = path.read_text()
           marker = '<application'
-          queries = '    <queries>\\n        <provider android:authorities="com.bakemaps.bake_maps.admin.shared-edits" />\\n    </queries>\\n    '
+          queries = '    <queries>\n        <provider android:authorities="com.bakemaps.bake_maps.admin.shared-edits" />\n    </queries>\n    '
           if 'com.bakemaps.bake_maps.admin.shared-edits' not in content:
               if marker not in content:
                   raise SystemExit('application tag not found in AndroidManifest.xml')
