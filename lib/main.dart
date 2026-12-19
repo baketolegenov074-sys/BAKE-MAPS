@@ -766,30 +766,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     }
   }
 
-  Future<void> _requestPmtilesFolderOnFirstLaunch() async {
-    try {
-      await _loadLocalMapIfPresent();
-      if (_hasLocalMap) return;
-      final url = await _sharedChannel.invokeMethod<String>('loadPmtilesFromFolder');
-      if (url != null && url.isNotEmpty) {
-        await _applyLocalMap(url);
-        return;
-      }
-      final selected = await _sharedChannel.invokeMethod<bool>('selectPmtilesFolder');
-      if (selected == true) {
-        final connectedUrl = await _sharedChannel.invokeMethod<String>('loadPmtilesFromFolder');
-        if (connectedUrl != null && connectedUrl.isNotEmpty) {
-          await _applyLocalMap(connectedUrl);
-          _showMessage('Карта Казахстана подключена без копирования файла.');
-        } else {
-          _showMessage('В выбранной папке не найден $_mapFileName.');
-        }
-      }
-    } catch (error) {
-      _showMessage('Не удалось подключить папку с картой: $error');
-    }
-  }
-
   Future<void> _selectSharedFolder() async {
     try {
       final uri = await _sharedChannel.invokeMethod<String>('selectSharedFolder');
@@ -1040,7 +1016,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     WidgetsBinding.instance.addObserver(this);
     _loadSharedEdits();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _requestPmtilesFolderOnFirstLaunch();
       _initializeLocation();
     });
   }
