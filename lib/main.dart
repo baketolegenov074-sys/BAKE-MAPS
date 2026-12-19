@@ -754,10 +754,37 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       final directory = await getApplicationDocumentsDirectory();
       final mapFile = File('${directory.path}/BAKE_MAPS/$_mapFileName');
       if (await mapFile.exists() && await mapFile.length() > 0) {
-        await _applyLocalMap(mapFile);
+        await _applyLocalMap('pmtiles://${Uri.file(mapFile.path)}');
+        return;
+      }
+      final url = await _sharedChannel.invokeMethod<String>('loadPmtilesFromFolder');
+      if (url != null && url.isNotEmpty) {
+        await _applyLocalMap(url);
       }
     } catch (_) {
       // Keep the development map available if local storage cannot be read.
+    }
+  }
+
+  Future<void> _requestPmtilesFolderOnFirstLaunch() async {
+    try {
+      final url = await _sharedChannel.invokeMethod<String>('loadPmtilesFromFolder');
+      if (url != null && url.isNotEmpty) {
+        await _applyLocalMap(url);
+        return;
+      }
+      final selected = await _sharedChannel.invokeMethod<bool>('selectPmtilesFolder');
+      if (selected == true) {
+        final connectedUrl = await _sharedChannel.invokeMethod<String>('loadPmtilesFromFolder');
+        if (connectedUrl != null && connectedUrl.isNotEmpty) {
+          await _applyLocalMap(connectedUrl);
+          _showMessage('Карта Казахстана подключена без копирования файла.');
+        } else {
+          _showMessage('В выбранной папке не найден $_mapFileName.');
+        }
+      }
+    } catch (error) {
+      _showMessage('Не удалось подключить папку с картой: $error');
     }
   }
 
@@ -792,7 +819,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     }
   }
 
-  Future<void> _applyLocalMap(File mapFile) async {
+  Future<void> _applyLocalMap(String pmtilesUrl) async {
     final styleText = await rootBundle.loadString(
       'assets/styles/bake-maps.json',
     );
@@ -801,7 +828,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     await _loadSharedEdits();
     final sources = style['sources'] as Map<String, dynamic>;
     final source = sources['bake-kazakhstan'] as Map<String, dynamic>;
-    source['url'] = 'pmtiles://${Uri.file(mapFile.path)}';
+    source['url'] = pmtilesUrl;
     try {
       final trafficText = await rootBundle.loadString(
         'data/import/osm-shymkent-traffic.geojson',
@@ -936,7 +963,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         await destination.delete();
       }
       final importedFile = await temporaryFile.rename(destination.path);
-      await _applyLocalMap(importedFile);
+      await _applyLocalMap('pmtiles://${Uri.file(importedFile.path)}');
       _showMessage('Карта Казахстана подключена.');
     } catch (error) {
       _showMessage('Не удалось подключить карту: $error');
@@ -1011,7 +1038,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     WidgetsBinding.instance.addObserver(this);
     _loadSharedEdits();
     _loadLocalMapIfPresent();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _initializeLocation());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _requestPmtilesFolderOnFirstLaunch();
+      _initializeLocation();
+    });
   }
 
   @override
