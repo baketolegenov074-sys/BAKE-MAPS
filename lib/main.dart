@@ -764,19 +764,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     }
   }
 
-  Future<void> _selectSharedFolder() async {
-    try {
-      final uri = await _sharedChannel.invokeMethod<String>('selectSharedFolder');
-      if (uri != null) {
-        await _loadSharedEdits();
-        await _loadLocalMapIfPresent();
-        _showMessage('Общая папка подключена. Используйте ту же папку, что и в АДМИН.');
-      }
-    } catch (error) {
-      _showMessage('Не удалось подключить папку: $error');
-    }
-  }
-
   Future<void> _loadSharedEdits() async {
     try {
       _hasSharedEditsFolder = await _sharedChannel.invokeMethod<bool>('hasSharedFolder') ?? false;
@@ -1046,7 +1033,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
               child: Row(                children: [
-                  IconButton(tooltip: 'Общая папка с ADMIN', onPressed: _selectSharedFolder, icon: const Icon(Icons.folder_shared, color: Color(0xFFF2C94C))),
                   DecoratedBox(
                     decoration: BoxDecoration(
                       color: const Color(0xEE11151B),
@@ -1092,11 +1078,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
                   _MapControl(icon: Icons.remove, onPressed: _zoomOut),
                   const SizedBox(width: 8),
                   _MapControl(icon: Icons.public, onPressed: _resetView),
-                  const SizedBox(width: 8),
-                  _MapControl(
-                    icon: _hasSharedEditsFolder ? Icons.folder_shared : Icons.folder_open,
-                    onPressed: _selectSharedFolder,
-                  ),
                   const SizedBox(width: 8),
                   _MapControl(icon: _isNight ? Icons.light_mode : Icons.dark_mode, onPressed: _toggleTheme),
                 ],
