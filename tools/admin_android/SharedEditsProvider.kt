@@ -22,10 +22,12 @@ class SharedEditsProvider : ContentProvider() {
             val raw = ctx.getSharedPreferences("bake_maps_shared", Context.MODE_PRIVATE)
                 .getString("tree_uri", null)
             val root = raw?.let { DocumentFile.fromTreeUri(ctx, Uri.parse(it)) }
-            val file = root?.findFile("changes.geojson")
+                ?: return Bundle()
+            val file = root.findFile("changes.geojson")
             val json = if (file != null && file.isFile) {
                 ctx.contentResolver.openInputStream(file.uri)?.bufferedReader()?.use { it.readText() }
-            } else null
+                    ?: """{"type":"FeatureCollection","features":[]}"""
+            } else """{"type":"FeatureCollection","features":[]}"""
             Bundle().apply { putString("json", json) }
         } catch (_: Exception) {
             Bundle()
