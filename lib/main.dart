@@ -347,8 +347,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         ));
       }
       if (circles.isNotEmpty) await controller.addCircles(circles);
-    } catch (_) {}
-  }
+    } catch (_) {}  }
 
   Future<void> _goToMyLocation() async {
     if (_currentPosition == null) {
@@ -697,7 +696,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   Future<void> _registerBusStopImage() async {
     final controller = _mapController;
     if (controller == null) return;
-
     const size = 28.0;
     final recorder = ui.PictureRecorder();
     final canvas = ui.Canvas(recorder);
@@ -1014,7 +1012,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _loadSharedEdits();
+    _loadLocalMapIfPresent();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initializeLocation();
     });
@@ -1047,8 +1045,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: Row(
-                children: [
+              child: Row(                children: [
                   IconButton(tooltip: 'Общая папка с ADMIN', onPressed: _selectSharedFolder, icon: const Icon(Icons.folder_shared, color: Color(0xFFF2C94C))),
                   DecoratedBox(
                     decoration: BoxDecoration(
