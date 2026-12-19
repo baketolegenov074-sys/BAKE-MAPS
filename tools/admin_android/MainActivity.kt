@@ -14,6 +14,7 @@ class MainActivity : FlutterActivity() {
         private const val REQUEST_SHARED_FOLDER = 7413
         private const val PREFS = "bake_maps_shared"
         private const val TREE_URI = "tree_uri"
+        private const val MAP_TREE_URI = "map_tree_uri"
     }
     private var pending: MethodChannel.Result? = null
     private var pendingFolder: MethodChannel.Result? = null
@@ -31,6 +32,20 @@ class MainActivity : FlutterActivity() {
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
                     }
                     startActivityForResult(intent, REQUEST_PMTILES)
+                }
+                "selectPmtilesFolder" -> {
+                    if (pendingFolder != null) { result.error("BUSY", "Folder picker already open", null); return@setMethodCallHandler }
+                    pendingFolder = result
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                    }
+                    startActivityForResult(intent, REQUEST_SHARED_FOLDER + 1)
+                }
+                "loadPmtilesFromFolder" -> {
+                    try {
+                        val url = startPmtilesFromSavedFolder()
+                        result.success(url)
+                    } catch (e: Exception) { result.error("PMTILES_FOLDER_FAILED", e.message, null) }
                 }
                 "selectSharedFolder" -> {
                     if (pendingFolder != null) { result.error("BUSY", "Folder picker already open", null); return@setMethodCallHandler }
@@ -63,6 +78,30 @@ class MainActivity : FlutterActivity() {
             }
         }
     }
+    private fun startPmtilesFromSavedFolder(): String? {
+        val raw = getSharedPreferences(PREFS, MODE_PRIVATE).getString(MAP_TREE_URI, null) ?: return null
+        val root = DocumentFile.fromTreeUri(this, Uri.parse(raw)) ?: return null
+        val file = findPmtiles(root, 0) ?: return null
+        server?.close()
+        val next = PmtilesSafRangeServer(contentResolver, file.uri)
+        val url = next.start()
+        server = next
+        return url
+    }
+
+    private fun findPmtiles(folder: DocumentFile, depth: Int): DocumentFile? {
+        if (depth > 3) return null
+        val files = folder.listFiles()
+        files.firstOrNull { it.isFile && it.name.equals("kazakhstan.pmtiles", ignoreCase = true) }?.let { return it }
+        for (child in files) {
+            if (child.isDirectory) {
+                val found = findPmtiles(child, depth + 1)
+                if (found != null) return found
+            }
+        }
+        return null
+    }
+
     private fun sharedRoot(): DocumentFile? {
         val raw = getSharedPreferences(PREFS, MODE_PRIVATE).getString(TREE_URI, null) ?: return null
         return DocumentFile.fromTreeUri(this, Uri.parse(raw))
@@ -82,6 +121,18 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Retained for Android compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_SHARED_FOLDER + 1) {
+            val callback = pendingFolder; pendingFolder = null
+            if (resultCode != Activity.RESULT_OK || data?.data == null) { callback?.success(false); return }
+            val uri = data.data!!
+            try {
+                val flags = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
+                contentResolver.takePersistableUriPermission(uri, flags)
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(MAP_TREE_URI, uri.toString()).apply()
+                callback?.success(true)
+            } catch (e: Exception) { callback?.error("PMTILES_FOLDER_FAILED", e.message, null) }
+            return
+        }
         if (requestCode == REQUEST_SHARED_FOLDER) {
             val callback = pendingFolder; pendingFolder = null
             if (resultCode != Activity.RESULT_OK || data?.data == null) { callback?.success(null); return }
