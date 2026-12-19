@@ -27,6 +27,10 @@ class PmtilesSafRangeServer(
     private val stopped = AtomicBoolean(false)
     private var serverSocket: ServerSocket? = null
     private var descriptor: ParcelFileDescriptor? = null
+    // Keep the stream alive for the entire HTTP server lifetime. FileChannel alone
+    // does not reliably retain its FileInputStream owner on Android; its finalizer
+    // could close the shared descriptor and leave the map with edits but no tiles.
+    private var inputStream: FileInputStream? = null
     private var channel: FileChannel? = null
     private var worker: Thread? = null
     private var fileLength: Long = -1L
@@ -49,6 +53,7 @@ class PmtilesSafRangeServer(
             val loopback = InetAddress.getByName("127.0.0.1")
             val socket = ServerSocket(0, 8, loopback)
             descriptor = pfd
+            inputStream = input
             channel = fileChannel
             fileLength = length
             serverSocket = socket
@@ -207,9 +212,11 @@ class PmtilesSafRangeServer(
     override fun close() {
         if (!stopped.compareAndSet(false, true)) return
         try { serverSocket?.close() } catch (_: IOException) {}
+        try { inputStream?.close() } catch (_: IOException) {}
         try { descriptor?.close() } catch (_: IOException) {}
         serverSocket = null
         descriptor = null
+        inputStream = null
         channel = null
         worker = null
     }
