@@ -111,6 +111,21 @@ jobs:
               path.write_text(content)
           PY
 
+      - name: Allow standard app to find the ADMIN shared-edits provider
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('android/app/src/main/AndroidManifest.xml')
+          content = path.read_text()
+          marker = '<application'
+          queries = '    <queries>\\n        <provider android:authorities="com.bakemaps.bake_maps.admin.shared-edits" />\\n    </queries>\\n    '
+          if 'com.bakemaps.bake_maps.admin.shared-edits' not in content:
+              if marker not in content:
+                  raise SystemExit('application tag not found in AndroidManifest.xml')
+              content = content.replace(marker, queries + marker, 1)
+              path.write_text(content)
+          PY
+
       - name: Install Android NDK with retry
         shell: bash
         run: |
