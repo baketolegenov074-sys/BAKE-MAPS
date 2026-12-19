@@ -41,9 +41,14 @@ class SharedEditsProvider : ContentProvider() {
             throw java.io.FileNotFoundException("Unsupported shared file")
         }
         val ctx = context ?: throw java.io.FileNotFoundException("Provider unavailable")
-        val archive = File(ctx.filesDir, "BAKE_MAPS/kazakhstan.pmtiles")
-        if (!archive.isFile || archive.length() <= 0L) {
-            throw java.io.FileNotFoundException("ADMIN has not imported Kazakhstan PMTiles")
+        val rawPath = ctx.getSharedPreferences("bake_maps_shared", Context.MODE_PRIVATE)
+            .getString("admin_pmtiles_path", null)
+            ?: throw java.io.FileNotFoundException("ADMIN has not published Kazakhstan PMTiles")
+        val archive = File(rawPath).canonicalFile
+        val appRoot = File(ctx.applicationInfo.dataDir).canonicalFile
+        if (!archive.path.startsWith(appRoot.path + File.separator) ||
+            !archive.isFile || archive.length() <= 0L) {
+            throw java.io.FileNotFoundException("ADMIN PMTiles archive is unavailable")
         }
         return ParcelFileDescriptor.open(archive, ParcelFileDescriptor.MODE_READ_ONLY)
     }

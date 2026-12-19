@@ -2,6 +2,7 @@ package com.bakemaps.bake_maps
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import java.io.File
 import androidx.documentfile.provider.DocumentFile
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -28,6 +29,23 @@ class MainActivity : FlutterActivity() {
                         if (packageName.endsWith(".admin")) sharedRoot()?.exists() == true
                         else readAdminSharedEdits() != null
                     )
+                }
+                "setPmtilesPath" -> {
+                    try {
+                        if (!packageName.endsWith(".admin")) throw SecurityException("ADMIN only")
+                        val rawPath = call.argument<String>("path") ?: throw IllegalArgumentException("Missing PMTiles path")
+                        val archive = File(rawPath).canonicalFile
+                        val appRoot = File(applicationInfo.dataDir).canonicalFile
+                        if (!archive.path.startsWith(appRoot.path + File.separator) ||
+                            !archive.isFile || archive.length() <= 0L) {
+                            throw SecurityException("PMTiles file is outside ADMIN storage or empty")
+                        }
+                        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                            .putString("admin_pmtiles_path", archive.path).apply()
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("PMTILES_PUBLISH_FAILED", e.message, null)
+                    }
                 }
                 "selectPmtiles" -> {
                     if (pending != null) { result.error("BUSY", "Picker already open", null); return@setMethodCallHandler }
