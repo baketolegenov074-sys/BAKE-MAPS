@@ -768,6 +768,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   Future<void> _requestPmtilesFolderOnFirstLaunch() async {
     try {
+      await _loadLocalMapIfPresent();
+      if (_hasLocalMap) return;
       final url = await _sharedChannel.invokeMethod<String>('loadPmtilesFromFolder');
       if (url != null && url.isNotEmpty) {
         await _applyLocalMap(url);
@@ -1037,7 +1039,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _loadSharedEdits();
-    _loadLocalMapIfPresent();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _requestPmtilesFolderOnFirstLaunch();
       _initializeLocation();
