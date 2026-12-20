@@ -240,7 +240,18 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   double? _routeDurationMinutes;
   bool _isResolvingPoint = false;
   bool _isBuildingRoute = false;
-
+  bool _isNavigating = false;
+  bool _isRerouting = false;
+  List<LatLng> _routePoints = [];
+  List<Map<String, dynamic>> _navigationSteps = [];
+  int _navigationStepIndex = 0;
+  int _routeProgressIndex = 0;
+  String _navigationInstruction = '';
+  double _distanceToNextManeuver = 0;
+  double _navigationBearing = 0;
+  LatLng? _previousGpsPoint;
+  dynamic _navigationSymbol;
+  DateTime? _lastRerouteAt;
 
   double _distanceToFeature(Map<String, dynamic> feature) {
     final coordinates = (feature['geometry'] as Map<String, dynamic>)['coordinates'] as List<dynamic>;
@@ -314,6 +325,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       );
     }
     await _drawUserLocation();
+    if (_isNavigating) {
+      await _updateNavigationProgress(position);
+      await _followNavigationCamera(position);
+    }
   }
 
   Future<void> _drawUserLocation() async {
@@ -326,19 +341,12 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       await controller.clearCircles();
       final circles = <CircleOptions>[];
       if (position != null) {
-        circles.addAll([
-          CircleOptions(
-            geometry: LatLng(position.latitude, position.longitude),
-            circleRadius: accuracyPixels, circleColor: '#4285F4',
-            circleOpacity: 0.16, circleStrokeColor: '#4285F4',
-            circleStrokeOpacity: 0.35, circleStrokeWidth: 1,
-          ),
-          CircleOptions(
-            geometry: LatLng(position.latitude, position.longitude),
-            circleRadius: 8, circleColor: '#2878F0', circleOpacity: 1,
-            circleStrokeColor: '#FFFFFF', circleStrokeWidth: 2.5,
-          ),
-        ]);
+        circles.add(CircleOptions(
+          geometry: LatLng(position.latitude, position.longitude),
+          circleRadius: accuracyPixels, circleColor: '#4285F4',
+          circleOpacity: 0.12, circleStrokeColor: '#4285F4',
+          circleStrokeOpacity: 0.28, circleStrokeWidth: 1,
+        ));
       }
       if (_selectedPoint != null) {
         circles.add(CircleOptions(
@@ -347,7 +355,76 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         ));
       }
       if (circles.isNotEmpty) await controller.addCircles(circles);
-    } catch (_) {}  }
+      if (position != null) await _updateNavigationMarker(position);
+    } catch (_) {}
+  }
+
+  double _bearingBetween(LatLng from, LatLng to) {
+    final lat1 = from.latitude * math.pi / 180;
+    final lat2 = to.latitude * math.pi / 180;
+    final dLon = (to.longitude - from.longitude) * math.pi / 180;
+    final y = math.sin(dLon) * math.cos(lat2);
+    final x = math.cos(lat1) * math.sin(lat2) -
+        math.sin(lat1) * math.cos(lat2) * math.cos(dLon);
+    return (math.atan2(y, x) * 180 / math.pi + 360) % 360;
+  }
+
+  Future<void> _updateNavigationMarker(Position position) async {
+    final controller = _mapController;
+    if (controller == null || !_mapLoaded) return;
+    final point = LatLng(position.latitude, position.longitude);
+    final previous = _previousGpsPoint;
+    if (position.speed > 0.8 && position.heading.isFinite) {
+      _navigationBearing = position.heading;
+    } else if (previous != null &&
+        Geolocator.distanceBetween(previous.latitude, previous.longitude,
+          point.latitude, point.longitude) > 2) {
+      _navigationBearing = _bearingBetween(previous, point);
+    }
+    _previousGpsPoint = point;
+    final options = SymbolOptions(
+      geometry: point,
+      iconImage: 'bake_navigation_arrow',
+      iconSize: 0.82,
+      iconRotate: _navigationBearing,
+      iconAnchor: 'center',
+    );
+    if (_navigationSymbol == null) {
+      _navigationSymbol = await controller.addSymbol(options);
+    } else {
+      await controller.updateSymbol(_navigationSymbol, options);
+    }
+  }
+
+  Future<void> _registerNavigationArrow() async {
+    final controller = _mapController;
+    if (controller == null) return;
+    const size = 64.0;
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    final path = ui.Path()
+      ..moveTo(32, 3)
+      ..lineTo(55, 57)
+      ..lineTo(32, 45)
+      ..lineTo(9, 57)
+      ..close();
+    canvas.drawPath(path, ui.Paint()
+      ..color = const ui.Color(0xFF092C68)
+      ..style = ui.PaintingStyle.stroke
+      ..strokeWidth = 7
+      ..strokeJoin = ui.StrokeJoin.round);
+    canvas.drawPath(path, ui.Paint()
+      ..color = const ui.Color(0xFFFFFFFF)
+      ..style = ui.PaintingStyle.fill);
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(size.toInt(), size.toInt());
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    picture.dispose();
+    image.dispose();
+    if (data != null) {
+      await controller.addImage('bake_navigation_arrow', data.buffer.asUint8List());
+    }
+  }
 
   Future<void> _goToMyLocation() async {
     if (_currentPosition == null) {
@@ -516,11 +593,18 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   Future<void> _showSelectedPoint(LatLng point, {String? address}) async {
     if (!mounted) return;
+    await _mapController?.clearLines();
     setState(() {
       _selectedPoint = point;
       _selectedAddress = address ?? 'Определяем адрес…';
       _routeDistanceKm = null;
       _routeDurationMinutes = null;
+      _routePoints = [];
+      _navigationSteps = [];
+      _isNavigating = false;
+      _navigationInstruction = '';
+      _navigationStepIndex = 0;
+      _routeProgressIndex = 0;
       _isResolvingPoint = address == null;
     });
     await _mapController?.animateCamera(
@@ -557,28 +641,96 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     }
   }
 
-  Future<void> _buildRoute() async {
+  String _maneuverInstruction(Map<String, dynamic> step) {
+    final maneuver = step['maneuver'] as Map<String, dynamic>? ?? {};
+    final type = (maneuver['type'] ?? '').toString();
+    final modifier = (maneuver['modifier'] ?? '').toString();
+    final name = (step['name'] ?? '').toString().trim();
+    final exit = maneuver['exit'];
+    String direction;
+    switch (modifier) {
+      case 'left': direction = 'налево'; break;
+      case 'right': direction = 'направо'; break;
+      case 'slight left': direction = 'плавно налево'; break;
+      case 'slight right': direction = 'плавно направо'; break;
+      case 'sharp left': direction = 'резко налево'; break;
+      case 'sharp right': direction = 'резко направо'; break;
+      case 'uturn': direction = 'развернитесь'; break;
+      default: direction = 'прямо';
+    }
+    String instruction;
+    switch (type) {
+      case 'depart': instruction = 'Начните движение'; break;
+      case 'arrive': instruction = 'Вы прибыли в пункт назначения'; break;
+      case 'turn':
+      case 'end of road':
+      case 'fork':
+      case 'merge':
+      case 'on ramp':
+      case 'off ramp':
+        instruction = direction == 'прямо' ? 'Продолжайте движение прямо' : 'Поверните $direction';
+        break;
+      case 'roundabout':
+      case 'rotary':
+      case 'roundabout turn':
+        instruction = exit is num ? 'На круговом движении используйте ${exit.toInt()}-й съезд' : 'На круговом движении поверните';
+        break;
+      case 'new name':
+      case 'continue':
+      case 'notification': instruction = 'Продолжайте движение'; break;
+      default: instruction = 'Продолжайте движение';
+    }
+    if (name.isNotEmpty && type != 'arrive' && type != 'depart') {
+      instruction = '$instruction по улице $name';
+    }
+    return instruction;
+  }
+
+  Future<void> _drawRouteLine() async {
+    final controller = _mapController;
+    if (controller == null || !_mapLoaded || _routePoints.length < 2) return;
+    await controller.clearLines();
+    await controller.addLines([
+      LineOptions(geometry: _routePoints, lineColor: '#075B35', lineWidth: 10, lineOpacity: 0.96),
+      LineOptions(geometry: _routePoints, lineColor: '#28C76F', lineWidth: 6, lineOpacity: 1),
+    ]);
+  }
+
+  Future<void> _buildRoute({bool reroute = false}) async {
     final destination = _selectedPoint;
     if (destination == null || _isBuildingRoute) return;
     if (_currentPosition == null) await _initializeLocation();
     final origin = _currentPosition;
     if (origin == null) {
-      _showMessage('Для построения маршрута включите GPS.');
+      if (!reroute) _showMessage('Для построения маршрута включите GPS.');
       return;
     }
-    setState(() { _isBuildingRoute = true; _routeDistanceKm = null; _routeDurationMinutes = null; });
-    final client = HttpClient();
+    setState(() {
+      _isBuildingRoute = true;
+      if (!reroute) {
+        _routeDistanceKm = null;
+        _routeDurationMinutes = null;
+      } else {
+        _isRerouting = true;
+      }
+    });
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
     try {
       final uri = Uri.parse(
         'https://router.project-osrm.org/route/v1/driving/'
         '${origin.longitude},${origin.latitude};'
         '${destination.longitude},${destination.latitude}'
-        '?overview=full&geometries=geojson&steps=false',
+        '?overview=full&geometries=geojson&steps=true&alternatives=false',
       );
       final request = await client.getUrl(uri);
       request.headers.set(HttpHeaders.userAgentHeader, 'BAKE-MAPS/1.0');
-      final response = await request.close();
-      final data = jsonDecode(await response.transform(utf8.decoder).join()) as Map<String, dynamic>;
+      final response = await request.close().timeout(const Duration(seconds: 20));
+      final body = await response.transform(utf8.decoder).join().timeout(const Duration(seconds: 20));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception('Сервер маршрутов ответил ${response.statusCode}');
+      }
+      final data = jsonDecode(body) as Map<String, dynamic>;
+      if (data['code'] != 'Ok') throw Exception((data['message'] ?? 'Маршрут не найден').toString());
       final routes = data['routes'] as List<dynamic>? ?? [];
       if (routes.isEmpty) throw Exception('Маршрут не найден');
       final route = routes.first as Map<String, dynamic>;
@@ -587,24 +739,114 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         final pair = v as List<dynamic>;
         return LatLng((pair[1] as num).toDouble(), (pair[0] as num).toDouble());
       }).toList();
-      await _mapController?.clearLines();
-      if (points.length > 1) {
-        await _mapController?.addLines([
-          LineOptions(geometry: points, lineColor: '#092C68', lineWidth: 9, lineOpacity: 0.95),
-          LineOptions(geometry: points, lineColor: '#258BFF', lineWidth: 5, lineOpacity: 1),
-        ]);
+      final steps = <Map<String, dynamic>>[];
+      final legs = route['legs'] as List<dynamic>? ?? [];
+      for (final legValue in legs) {
+        final leg = legValue as Map<String, dynamic>;
+        for (final stepValue in (leg['steps'] as List<dynamic>? ?? [])) {
+          final step = stepValue as Map<String, dynamic>;
+          final maneuver = step['maneuver'] as Map<String, dynamic>? ?? {};
+          final location = maneuver['location'] as List<dynamic>?;
+          if (location == null || location.length < 2) continue;
+          steps.add({
+            'location': [(location[0] as num).toDouble(), (location[1] as num).toDouble()],
+            'distance': (step['distance'] as num?)?.toDouble() ?? 0.0,
+            'name': (step['name'] ?? '').toString(),
+            'maneuver': maneuver,
+            'instruction': _maneuverInstruction(step),
+          });
+        }
       }
+      _routePoints = points;
+      _navigationSteps = steps;
+      _navigationStepIndex = steps.length > 1 ? 1 : 0;
+      _routeProgressIndex = 0;
+      await _drawRouteLine();
       if (!mounted) return;
       setState(() {
         _routeDistanceKm = (route['distance'] as num).toDouble() / 1000;
         _routeDurationMinutes = (route['duration'] as num).toDouble() / 60;
+        _navigationInstruction = steps.length > 1 ? steps[1]['instruction'] as String : 'Продолжайте движение';
+        _distanceToNextManeuver = 0;
+        if (reroute) _isNavigating = true;
       });
     } catch (error) {
-      if (mounted) _showMessage('Не удалось построить маршрут: $error');
+      if (mounted && !reroute) _showMessage('Не удалось построить маршрут: $error');
     } finally {
       client.close(force: true);
-      if (mounted) setState(() => _isBuildingRoute = false);
+      if (mounted) setState(() { _isBuildingRoute = false; _isRerouting = false; });
     }
+  }
+
+  Future<void> _startNavigation() async {
+    if (_routePoints.length < 2 || _selectedPoint == null) return;
+    if (_currentPosition == null) await _initializeLocation();
+    if (_currentPosition == null) {
+      _showMessage('Для начала поездки включите GPS.');
+      return;
+    }
+    setState(() {
+      _isNavigating = true;
+      _navigationStepIndex = _navigationSteps.length > 1 ? 1 : 0;
+    });
+    await _updateNavigationProgress(_currentPosition!);
+    await _followNavigationCamera(_currentPosition!);
+  }
+
+  Future<void> _finishNavigation() async {
+    if (!mounted) return;
+    setState(() {
+      _isNavigating = false;
+      _isRerouting = false;
+      _navigationInstruction = '';
+      _navigationStepIndex = 0;
+    });
+  }
+
+  Future<void> _updateNavigationProgress(Position position) async {
+    if (!_isNavigating || _navigationSteps.isEmpty || _routePoints.isEmpty) return;
+    var nearestDistance = double.infinity;
+    var nearestIndex = _routeProgressIndex;
+    for (var i = 0; i < _routePoints.length; i++) {
+      final point = _routePoints[i];
+      final distance = Geolocator.distanceBetween(position.latitude, position.longitude, point.latitude, point.longitude);
+      if (distance < nearestDistance) { nearestDistance = distance; nearestIndex = i; }
+    }
+    _routeProgressIndex = nearestIndex;
+    while (_navigationStepIndex < _navigationSteps.length - 1) {
+      final location = _navigationSteps[_navigationStepIndex]['location'] as List<dynamic>;
+      final distance = Geolocator.distanceBetween(position.latitude, position.longitude,
+        (location[1] as num).toDouble(), (location[0] as num).toDouble());
+      if (distance > 28) break;
+      _navigationStepIndex++;
+    }
+    final currentStep = _navigationSteps[_navigationStepIndex];
+    final location = currentStep['location'] as List<dynamic>;
+    final distance = Geolocator.distanceBetween(position.latitude, position.longitude,
+      (location[1] as num).toDouble(), (location[0] as num).toDouble());
+    if (mounted) setState(() {
+      _navigationInstruction = currentStep['instruction'] as String? ?? 'Продолжайте движение';
+      _distanceToNextManeuver = distance;
+    });
+    if (nearestDistance > 65 && position.speed > 1.5) {
+      final now = DateTime.now();
+      final last = _lastRerouteAt;
+      if (!_isBuildingRoute && (last == null || now.difference(last).inSeconds >= 20)) {
+        _lastRerouteAt = now;
+        await _buildRoute(reroute: true);
+      }
+    }
+  }
+
+  Future<void> _followNavigationCamera(Position position) async {
+    if (!_isNavigating || _mapController == null || !_mapLoaded) return;
+    await _mapController?.animateCamera(
+      CameraUpdate.newCameraPosition(CameraPosition(
+        target: LatLng(position.latitude, position.longitude),
+        zoom: 17.5, bearing: _navigationBearing, tilt: 48,
+      )),
+      duration: const Duration(milliseconds: 450),
+    );
   }
 
   Future<void> _closeSelectedPoint() async {
@@ -615,8 +857,15 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         _selectedAddress = '';
         _routeDistanceKm = null;
         _routeDurationMinutes = null;
+        _routePoints = [];
+        _navigationSteps = [];
+        _isNavigating = false;
+        _navigationInstruction = '';
+        _navigationStepIndex = 0;
+        _routeProgressIndex = 0;
         _isResolvingPoint = false;
         _isBuildingRoute = false;
+        _isRerouting = false;
       });
     }
     await _drawUserLocation();
@@ -653,6 +902,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   }
 
   Future<void> _onStyleLoaded() async {
+    _navigationSymbol = null;
     await _registerMapObjectImages();
     if (mounted) {
       setState(() => _mapLoaded = true);
@@ -668,6 +918,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           ),
         );
       }
+      if (_routePoints.length > 1) await _drawRouteLine();
       await _drawUserLocation();
     }
   }
@@ -680,6 +931,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final picture=recorder.endRecording();final image=await picture.toImage(40,40);final data=await image.toByteData(format:ui.ImageByteFormat.png);picture.dispose();image.dispose();if(data!=null)await controller.addImage(name,data.buffer.asUint8List());
   }
   Future<void> _registerMapObjectImages() async {
+    await _registerNavigationArrow();
     await _registerBusStopImage();await _registerMapObjectIcon('bake_camera','📷');await _registerMapObjectIcon('bake_traffic_light','',trafficLight:true);await _registerMapObjectIcon('bake_pedestrian_crossing','',pedestrianCrossing:true);await _registerMapObjectIcon('bake_speed_bump','≋');
     await _registerMapObjectIcon('bake_sign_stop','STOP',roadSign:true);
     await _registerMapObjectIcon('bake_sign_yield','▼',roadSign:true);
@@ -1268,14 +1520,27 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
                       ]),
                       Text(_isResolvingPoint ? 'Определяем адрес…' : _routeSummary(),
                         style: const TextStyle(color: Color(0xFFF2C94C), fontSize: 13)),
+                      if (_isNavigating) ...[
+                        const SizedBox(height: 8),
+                        Text(_navigationInstruction,
+                          style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
+                        if (_navigationSteps.isNotEmpty)
+                          Text('До манёвра: ${_formatDistance(_distanceToNextManeuver)}',
+                            style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                        if (_isRerouting)
+                          const Text('Перестраиваем маршрут…', style: TextStyle(color: Color(0xFFF2C94C), fontSize: 12)),
+                      ],
                       const SizedBox(height: 10),
                       SizedBox(width: double.infinity, child: FilledButton.icon(
-                        onPressed: _isBuildingRoute ? null : _buildRoute,
-                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFFF2C94C), foregroundColor: const Color(0xFF11151B)),
+                        onPressed: _isBuildingRoute ? null : _isNavigating ? _finishNavigation : _routePoints.length > 1 ? _startNavigation : _buildRoute,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _isNavigating ? const Color(0xFFCE3B3B) : const Color(0xFFF2C94C),
+                          foregroundColor: _isNavigating ? Colors.white : const Color(0xFF11151B),
+                        ),
                         icon: _isBuildingRoute
                           ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                          : const Icon(Icons.directions),
-                        label: Text(_isBuildingRoute ? 'Строим маршрут…' : 'Маршрут'),
+                          : Icon(_isNavigating ? Icons.stop : _routePoints.length > 1 ? Icons.play_arrow : Icons.directions),
+                        label: Text(_isBuildingRoute ? (_isRerouting ? 'Перестраиваем маршрут…' : 'Строим маршрут…') : _isNavigating ? 'Завершить поездку' : _routePoints.length > 1 ? 'Начать поездку' : 'Построить маршрут'),
                       )),
                     ],
                   ),
