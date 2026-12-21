@@ -486,7 +486,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           {
             'latitude': position.latitude,
             'longitude': position.longitude,
-            'maxDistanceMeters': 35.0,
+            'maxDistanceMeters': 60.0,
             'bearing': position.heading.isFinite ? position.heading : null,
             'speedKmh': (position.speed * 3.6).clamp(0.0, 250.0),
           },
@@ -497,7 +497,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           final distance = (snap['distanceMeters'] as num?)?.toDouble();
           final bearing = (snap['bearing'] as num?)?.toDouble();
           if (latitude != null && longitude != null &&
-              distance != null && distance <= 20.0) {
+              distance != null && distance <= 60.0) {
             point = LatLng(latitude, longitude);
             snappedToRoadGraph = true;
             if (bearing != null && bearing.isFinite) {
