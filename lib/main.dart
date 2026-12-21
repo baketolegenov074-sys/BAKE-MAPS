@@ -525,8 +525,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final options = SymbolOptions(
       geometry: point,
       iconImage: 'bake_navigation_arrow',
-      iconSize: 1.50,
-      iconRotate: _navigationBearing,
+      iconSize: 1.90,
+      // During navigation the map follows the route; keep the bird pointing
+      // toward the top of the screen instead of applying route bearing twice.
+      iconRotate: _isNavigating ? 0 : _navigationBearing,
       iconAnchor: 'center',
     );
     if (_navigationSymbol == null) {
@@ -1531,10 +1533,11 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
               ),
             ),
           ),
-          Positioned(
-            left: 16,
-            right: 16,
-            top: 88,
+          if (!_isNavigating)
+            Positioned(
+              left: 16,
+              right: 16,
+              top: 88,
             child: SafeArea(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
