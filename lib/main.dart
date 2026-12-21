@@ -486,7 +486,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           {
             'latitude': position.latitude,
             'longitude': position.longitude,
-            'maxDistanceMeters': 20.0,
+            'maxDistanceMeters': 35.0,
             'bearing': position.heading.isFinite ? position.heading : null,
             'speedKmh': (position.speed * 3.6).clamp(0.0, 250.0),
           },
