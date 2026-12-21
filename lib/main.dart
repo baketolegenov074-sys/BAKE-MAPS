@@ -427,6 +427,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           position.latitude + py / latScale,
           position.longitude + px / lonScale,
         );
+        _navigationBearing = _bearingBetween(a, b);
       }
     }
     // Keep the marker attached to the active route, even when GPS drifts.
