@@ -29,7 +29,8 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         val durationSeconds: Long,
         val roadNames: List<String>,
         val edgeIndices: List<Int>,
-        val segmentSpeedsKmh: List<Int>
+        val segmentSpeedsKmh: List<Int>,
+        val endSnapDistanceMeters: Double? = null
     )
     private data class Candidate(val index: Int, val distance: Double)
     private data class QueueItem(val node: Int, val cost: Long, val estimate: Long)
@@ -253,7 +254,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
             val edgeLon = (data.getDouble(sourceBase + 16) + data.getDouble(targetBase + 16)) * 0.5
             normalizeSpeedKmh(data.getShort(edgeBase + 8).toInt() and 0xffff, edgeLat, edgeLon)
         }
-        return Route(coordinates, routedDistance, duration, roadNames, routeEdges, segmentSpeedsKmh)
+        return Route(coordinates, routedDistance, duration, roadNames, routeEdges, segmentSpeedsKmh, endSnap?.distanceMeters)
     }
 
     /** Build two distinct detours while discouraging low-speed residential/service links. */
