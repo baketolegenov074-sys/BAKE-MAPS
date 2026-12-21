@@ -278,6 +278,20 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     return '${(meters / 1000).toStringAsFixed(1)} км';
   }
 
+  double _remainingRouteMeters() {
+    if (_routePoints.length < 2) return 0;
+    final start = _routeProgressIndex.clamp(0, _routePoints.length - 1).toInt();
+    var total = 0.0;
+    for (var i = start; i < _routePoints.length - 1; i++) {
+      final a = _routePoints[i];
+      final b = _routePoints[i + 1];
+      total += Geolocator.distanceBetween(
+        a.latitude, a.longitude, b.latitude, b.longitude,
+      );
+    }
+    return total;
+  }
+
   Future<void> _initializeRouter() async {
     try {
       final status = await _routerChannel.invokeMapMethod<String, dynamic>('initRouter');
@@ -434,8 +448,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
       // A small continuity penalty prefers forward progress over a parallel
       // segment at an intersection when both are almost equally close.
-      final continuityPenalty = math.max(0, lastSegment - i) * 0.35 +
-          math.max(0, i - lastSegment - 24) * 0.12;
+      final continuityPenalty = math.max(0, lastSegment - i) * 2.0 +
+          math.max(0, i - lastSegment - 24) * 0.25;
       final score = distanceSquared + continuityPenalty * continuityPenalty;
       if (score < bestDistanceSquared) {
         bestDistanceSquared = score;
@@ -1469,9 +1483,12 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
                         maxLines: 2, overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800),
                       ),
-                      if (_isNavigating)
+                      if (_isNavigating) ...[
                         Text('Через ${_formatDistance(_distanceToNextManeuver)}',
                           style: const TextStyle(color: Color(0xFF35D879), fontSize: 14, fontWeight: FontWeight.w700)),
+                        Text('Осталось: ${_formatDistance(_remainingRouteMeters())}',
+                          style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
+                      ],
                       if (_isRerouting)
                         const Text('Перестраиваем маршрут…', style: TextStyle(color: Color(0xFFF2C94C), fontSize: 12)),
                     ],
