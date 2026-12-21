@@ -246,6 +246,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   bool _isNavigating = false;
   bool _isRerouting = false;
   List<LatLng> _routePoints = [];
+  LatLng? _destinationRoadPoint;
   List<Map<String, dynamic>> _navigationSteps = [];
   int _navigationStepIndex = 0;
   int _routeProgressIndex = 0;
@@ -861,6 +862,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _routeDistanceKm = null;
       _routeDurationMinutes = null;
       _routePoints = [];
+      _destinationRoadPoint = null;
       _navigationSteps = [];
       _isNavigating = false;
       _navigationInstruction = '';
@@ -930,10 +932,46 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final controller = _mapController;
     if (controller == null || !_mapLoaded || _routePoints.length < 2) return;
     await controller.clearLines();
-    await controller.addLines([
+    final lines = <LineOptions>[
       LineOptions(geometry: _routePoints, lineColor: '#075B35', lineWidth: 16, lineOpacity: 0.98),
       LineOptions(geometry: _routePoints, lineColor: '#28C76F', lineWidth: 11, lineOpacity: 1),
-    ]);
+    ];
+
+    // The road route ends at the graph's projected road point. Draw a
+    // separate short dashed access strip from that road point to destination.
+    final roadPoint = _destinationRoadPoint;
+    final destination = _selectedPoint;
+    if (roadPoint != null && destination != null) {
+      final distance = Geolocator.distanceBetween(
+        roadPoint.latitude, roadPoint.longitude,
+        destination.latitude, destination.longitude,
+      );
+      if (distance >= 1.5 && distance <= 180.0) {
+        const dashMeters = 4.0;
+        const periodMeters = 7.0;
+        final count = (distance / periodMeters).ceil();
+        for (var i = 0; i < count; i++) {
+          final fromMeters = i * periodMeters;
+          final toMeters = math.min(fromMeters + dashMeters, distance);
+          if (toMeters <= fromMeters) continue;
+          LatLng at(double meters) {
+            final t = (meters / distance).clamp(0.0, 1.0);
+            return LatLng(
+              roadPoint.latitude + (destination.latitude - roadPoint.latitude) * t,
+              roadPoint.longitude + (destination.longitude - roadPoint.longitude) * t,
+            );
+          }
+          final segment = [at(fromMeters), at(toMeters)];
+          lines.add(LineOptions(
+            geometry: segment, lineColor: '#075B35', lineWidth: 8, lineOpacity: 1,
+          ));
+          lines.add(LineOptions(
+            geometry: segment, lineColor: '#F2C94C', lineWidth: 4, lineOpacity: 1,
+          ));
+        }
+      }
+    }
+    await controller.addLines(lines);
   }
 
   Future<void> _buildRoute({bool reroute = false}) async {
@@ -983,6 +1021,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       }).toList();
       if (points.length < 2) throw Exception('Маршрут содержит недостаточно точек');
       _routePoints = points;
+      final snapDistance = (result['endSnapDistanceMeters'] as num?)?.toDouble();
+      _destinationRoadPoint = snapDistance != null && snapDistance <= 180.0 ? points.last : null;
       _navigationSteps = steps;
       _navigationStepIndex = steps.length > 1 ? 1 : 0;
       _routeProgressIndex = 0;
