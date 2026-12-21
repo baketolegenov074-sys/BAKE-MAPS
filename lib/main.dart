@@ -766,8 +766,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (controller == null || !_mapLoaded || _routePoints.length < 2) return;
     await controller.clearLines();
     await controller.addLines([
-      LineOptions(geometry: _routePoints, lineColor: '#075B35', lineWidth: 10, lineOpacity: 0.96),
-      LineOptions(geometry: _routePoints, lineColor: '#28C76F', lineWidth: 6, lineOpacity: 1),
+      LineOptions(geometry: _routePoints, lineColor: '#075B35', lineWidth: 16, lineOpacity: 0.98),
+      LineOptions(geometry: _routePoints, lineColor: '#28C76F', lineWidth: 11, lineOpacity: 1),
     ]);
   }
 
@@ -1276,6 +1276,49 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     );
   }
 
+  void _openToolsScreen() {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (screenContext) => Scaffold(
+        appBar: AppBar(title: const Text('Инструменты карты')),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Card(child: ListTile(
+              leading: const Icon(Icons.route, color: Color(0xFFF2C94C)),
+              title: const Text('Граф дорог'),
+              subtitle: Text(_isGraphReady ? 'Граф загружен' : 'Граф ещё не загружен'),
+              trailing: _isImportingGraph ? const CircularProgressIndicator() : const Icon(Icons.chevron_right),
+              onTap: _isImportingGraph ? null : () async {
+                Navigator.of(screenContext).pop();
+                await _importGraph();
+              },
+            )),
+            Card(child: ListTile(
+              leading: const Icon(Icons.map, color: Color(0xFFF2C94C)),
+              title: const Text('Карта Казахстана'),
+              subtitle: Text(_hasLocalMap ? 'Карта подключена' : 'Подключить файл карты'),
+              trailing: _isImporting ? const CircularProgressIndicator() : const Icon(Icons.chevron_right),
+              onTap: _isImporting ? null : () async {
+                Navigator.of(screenContext).pop();
+                await _importMap();
+              },
+            )),
+            Card(child: ListTile(
+              leading: Icon(_isNight ? Icons.light_mode : Icons.dark_mode, color: const Color(0xFFF2C94C)),
+              title: Text(_isNight ? 'Дневная тема' : 'Ночная тема'),
+              onTap: () { Navigator.of(screenContext).pop(); _toggleTheme(); },
+            )),
+            Card(child: ListTile(
+              leading: const Icon(Icons.public, color: Color(0xFFF2C94C)),
+              title: const Text('Показать всю карту'),
+              onTap: () { Navigator.of(screenContext).pop(); _resetView(); },
+            )),
+          ],
+        ),
+      ),
+    ));
+  }
+
   Future<void> _zoomIn() async {
     await _mapController?.animateCamera(CameraUpdate.zoomIn());
   }
@@ -1363,10 +1406,52 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
             onCameraMove: (position) => _currentZoom = position.zoom,
             onMapClick: (point, coordinates) => _handleMapTap(coordinates),
           ),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: Row(                children: [
+          Positioned(
+            left: 16,
+            right: 76,
+            top: 12,
+            child: SafeArea(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: const Color(0xF211151B),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0x6650D890)),
+                  boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 12, offset: Offset(0, 4))],
+                ),
+                child: Row(children: [
+                  Icon(
+                    _navigationInstruction.toLowerCase().contains('налево') ? Icons.turn_left :
+                    _navigationInstruction.toLowerCase().contains('направо') ? Icons.turn_right :
+                    _navigationInstruction.toLowerCase().contains('развер') ? Icons.u_turn_left : Icons.straight,
+                    color: const Color(0xFF35D879), size: 30,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _isNavigating ? _navigationInstruction : _routePoints.length > 1 ? 'Маршрут построен' : 'BAKE MAPS',
+                        maxLines: 2, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800),
+                      ),
+                      if (_isNavigating)
+                        Text('Через ${_formatDistance(_distanceToNextManeuver)}',
+                          style: const TextStyle(color: Color(0xFF35D879), fontSize: 14, fontWeight: FontWeight.w700)),
+                      if (_isRerouting)
+                        const Text('Перестраиваем маршрут…', style: TextStyle(color: Color(0xFFF2C94C), fontSize: 12)),
+                    ],
+                  )),
+                  if (_isNavigating)
+                    Text(_distanceToNextManeuver >= 1000
+                      ? '${(_distanceToNextManeuver / 1000).toStringAsFixed(1)} км'
+                      : '${_distanceToNextManeuver.round()} м',
+                      style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
+                ]),
+              ),
+            ),
+          ),
                   DecoratedBox(
                     decoration: BoxDecoration(
                       color: const Color(0xEE11151B),
@@ -1421,7 +1506,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           Positioned(
             left: 16,
             right: 16,
-            top: 78,
+            top: 88,
             child: SafeArea(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1613,6 +1698,22 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
                 ),
               ),
             ),
+          Positioned(
+            right: 10,
+            top: 150,
+            child: SafeArea(child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _MapControl(icon: Icons.add, onPressed: _zoomIn),
+                const SizedBox(height: 7),
+                _MapControl(icon: Icons.remove, onPressed: _zoomOut),
+                const SizedBox(height: 7),
+                _MapControl(icon: Icons.my_location, onPressed: _goToMyLocation),
+                const SizedBox(height: 7),
+                _MapControl(icon: Icons.menu, onPressed: _openToolsScreen),
+              ],
+            )),
+          ),
           if (_selectedPoint == null)
             Positioned(
             right: 18,
@@ -1630,42 +1731,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
               ),
             ),
           ),
-          if (_selectedPoint == null)
-            Positioned(
-              right: 16, bottom: 16,
-              child: SafeArea(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    FilledButton.tonalIcon(
-                      onPressed: _isImportingGraph ? null : _importGraph,
-                      icon: _isImportingGraph
-                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                          : Icon(_isGraphReady ? Icons.check_circle : Icons.route),
-                      label: Text(_isImportingGraph ? 'Загрузка графа…' :
-                          _isGraphReady ? 'Граф загружен' : 'Загрузить граф (.bri)'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xEE11151B),
-                        foregroundColor: const Color(0xFFF2C94C),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    FloatingActionButton.extended(
-                      heroTag: 'import-kazakhstan-map',
-                      onPressed: _isImporting ? null : _importMap,
-                      backgroundColor: const Color(0xFFF2C94C),
-                      foregroundColor: const Color(0xFF11151B),
-                      icon: _isImporting
-                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF11151B)))
-                          : Icon(_hasLocalMap ? Icons.check_circle : Icons.folder_open),
-                      label: Text(_isImporting ? 'Подключение…' :
-                          _hasLocalMap ? 'Карта подключена' : 'Подключить карту'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
           if (!_mapLoaded)
             const Center(
               child: CircularProgressIndicator(
