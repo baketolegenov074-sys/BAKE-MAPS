@@ -397,23 +397,60 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     return (math.atan2(y, x) * 180 / math.pi + 360) % 360;
   }
 
+  LatLng _snapPositionToActiveRoute(Position position) {
+    if (!_isNavigating || _routePoints.length < 2) {
+      return LatLng(position.latitude, position.longitude);
+    }
+    final latScale = 111320.0;
+    final lonScale = 111320.0 * math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
+    var bestDistanceSquared = double.infinity;
+    LatLng? bestPoint;
+    for (var i = 0; i < _routePoints.length - 1; i++) {
+      final a = _routePoints[i];
+      final b = _routePoints[i + 1];
+      final ax = (a.longitude - position.longitude) * lonScale;
+      final ay = (a.latitude - position.latitude) * latScale;
+      final bx = (b.longitude - position.longitude) * lonScale;
+      final by = (b.latitude - position.latitude) * latScale;
+      final dx = bx - ax;
+      final dy = by - ay;
+      final lengthSquared = dx * dx + dy * dy;
+      final t = lengthSquared < 0.01
+          ? 0.0
+          : (-(ax * dx + ay * dy) / lengthSquared).clamp(0.0, 1.0);
+      final px = ax + t * dx;
+      final py = ay + t * dy;
+      final distanceSquared = px * px + py * py;
+      if (distanceSquared < bestDistanceSquared) {
+        bestDistanceSquared = distanceSquared;
+        bestPoint = LatLng(
+          position.latitude + py / latScale,
+          position.longitude + px / lonScale,
+        );
+      }
+    }
+    // Keep the marker attached to the active route, even when GPS drifts.
+    return bestPoint ?? LatLng(position.latitude, position.longitude);
+  }
+
   Future<void> _updateNavigationMarker(Position position) async {
     final controller = _mapController;
     if (controller == null || !_mapLoaded) return;
-    final point = LatLng(position.latitude, position.longitude);
+    final rawPoint = LatLng(position.latitude, position.longitude);
+    final point = _snapPositionToActiveRoute(position);
     final previous = _previousGpsPoint;
     if (position.speed > 0.8 && position.heading.isFinite) {
       _navigationBearing = position.heading;
     } else if (previous != null &&
         Geolocator.distanceBetween(previous.latitude, previous.longitude,
-          point.latitude, point.longitude) > 2) {
-      _navigationBearing = _bearingBetween(previous, point);
+          rawPoint.latitude, rawPoint.longitude) > 2) {
+      _navigationBearing = _bearingBetween(previous, rawPoint);
     }
-    _previousGpsPoint = point;
+    _previousGpsPoint = rawPoint;
     final options = SymbolOptions(
       geometry: point,
       iconImage: 'bake_navigation_arrow',
-      iconSize: 0.82,
+      iconSize: 1.28,
       iconRotate: _navigationBearing,
       iconAnchor: 'center',
     );
@@ -432,17 +469,26 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final canvas = ui.Canvas(recorder);
     final path = ui.Path()
       ..moveTo(32, 3)
-      ..lineTo(55, 57)
-      ..lineTo(32, 45)
+      ..quadraticBezierTo(38, 20, 55, 57)
+      ..lineTo(32, 46)
       ..lineTo(9, 57)
+      ..quadraticBezierTo(26, 20, 32, 3)
       ..close();
     canvas.drawPath(path, ui.Paint()
-      ..color = const ui.Color(0xFF092C68)
+      ..color = const ui.Color(0xFF075B32)
       ..style = ui.PaintingStyle.stroke
-      ..strokeWidth = 7
+      ..strokeWidth = 8
       ..strokeJoin = ui.StrokeJoin.round);
     canvas.drawPath(path, ui.Paint()
-      ..color = const ui.Color(0xFFFFFFFF)
+      ..color = const ui.Color(0xFF20D66B)
+      ..style = ui.PaintingStyle.fill);
+    final highlight = ui.Path()
+      ..moveTo(32, 12)
+      ..lineTo(32, 39)
+      ..lineTo(45, 48)
+      ..close();
+    canvas.drawPath(highlight, ui.Paint()
+      ..color = const ui.Color(0xFF9BFFC0)
       ..style = ui.PaintingStyle.fill);
     final picture = recorder.endRecording();
     final image = await picture.toImage(size.toInt(), size.toInt());
