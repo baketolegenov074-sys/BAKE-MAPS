@@ -235,7 +235,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   Position? _currentPosition;
   StreamSubscription<Position>? _positionSubscription;
   bool _hasCenteredOnLocation = false;
-  double _currentZoom = 4.1;
+  double _currentZoom = 15.0;
   bool _isGettingLocation = false;
   LatLng? _selectedPoint;
   String _selectedAddress = '';
@@ -1565,7 +1565,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
             styleString: _styleString,
             initialCameraPosition: const CameraPosition(
               target: LatLng(48.0196, 66.9237),
-              zoom: 4.1,
+              zoom: 15.0,
             ),
             minMaxZoomPreference: const MinMaxZoomPreference(2, 19),
             compassEnabled: true,
