@@ -124,10 +124,19 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         startLat: Double, startLon: Double, endLat: Double, endLon: Double,
         excludedEdgeIndex: Int? = null, endRoadName: String? = null,
         excludedEdgeIndices: Set<Int> = emptySet(),
-        preferMajorRoads: Boolean = false
+        preferMajorRoads: Boolean = false,
+        startBearing: Float? = null,
+        startSpeedKmh: Float = 0f
     ): Route {
         val data = requireNotNull(mapped) { "Сначала загрузите граф Казахстана" }
-        val originSnap = snapToRoad(startLat, startLon, 100.0)
+        val routeBearing = startBearing?.takeIf { it.isFinite() && startSpeedKmh >= 3f }
+            ?: bearingBetween(startLat, startLon, endLat, endLon).toFloat()
+        val originSnap = snapToRoad(
+            startLat, startLon, 100.0,
+            bearing = routeBearing,
+            currentSpeedKmh = maxOf(startSpeedKmh, 30f),
+            enforceDirection = true
+        )
         val endSnap = snapToRoad(endLat, endLon, 180.0, preferredRoadName = endRoadName)
         val start = if (originSnap != null) Candidate(originSnap.toNode, 0.0) else nearest(data, startLat, startLon)
         // Finish at the start-node of the directed edge; append its exact projected point below.
@@ -304,7 +313,8 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         maxDistanceMeters: Double = 60.0,
         bearing: Float? = null,
         currentSpeedKmh: Float = 0f,
-        preferredRoadName: String? = null
+        preferredRoadName: String? = null,
+        enforceDirection: Boolean = false
     ): RoadSnap? {
         val data = mapped ?: return null
         if (!latitude.isFinite() || !longitude.isFinite() || latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return null
@@ -360,14 +370,14 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
                     val py = ay + t * vy
                     val distance = hypot(px, py)
                     val segmentBearing = (Math.toDegrees(atan2(vx, vy)) + 360.0) % 360.0
-                    val useDirection = currentSpeedKmh >= 28f && bearing != null && bearing.isFinite()
+                    val useDirection = (enforceDirection || currentSpeedKmh >= 28f) && bearing != null && bearing.isFinite()
                     val directionDifference = if (useDirection) {
-                        val delta = kotlin.math.abs((bearing!!.toDouble() - segmentBearing + 540.0) % 360.0 - 180.0)
-                        minOf(delta, kotlin.math.abs(180.0 - delta))
+                        kotlin.math.abs((bearing!!.toDouble() - segmentBearing + 540.0) % 360.0 - 180.0)
                     } else 0.0
-                    // At road speed, reject perpendicular/side-road candidates; allow both
-                    // directed edges that follow the vehicle's heading.
-                    if (useDirection && directionDifference > 65.0) continue
+                    // For route starts, respect the directed edge: selecting its reverse
+                    // can force an unnecessary trip to the next junction and a U-turn.
+                    val directionLimit = if (enforceDirection) 105.0 else 65.0
+                    if (useDirection && directionDifference > directionLimit) continue
                     val directionPenalty = if (useDirection) directionDifference * 0.35 else 0.0
                     val roadName = names.getOrNull(data.getInt(edgeBase + 10)).orEmpty()
                     val wantedName = preferredRoadName?.trim()?.takeIf { it.isNotEmpty() }
@@ -428,6 +438,15 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         }
         check(best.index >= 0 && best.distance <= 25_000.0) { "Рядом с точкой не найдена дорога в графе" }
         return best
+    }
+
+    private fun bearingBetween(startLat: Double, startLon: Double, endLat: Double, endLon: Double): Double {
+        val lat1 = Math.toRadians(startLat)
+        val lat2 = Math.toRadians(endLat)
+        val dLon = Math.toRadians(endLon - startLon)
+        val y = sin(dLon) * cos(lat2)
+        val x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLon)
+        return (Math.toDegrees(atan2(y, x)) + 360.0) % 360.0
     }
 
     private fun heuristic(data: ByteBuffer, a: Int, b: Int): Long {
