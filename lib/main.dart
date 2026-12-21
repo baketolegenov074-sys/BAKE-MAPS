@@ -875,6 +875,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       final result = await _routerChannel.invokeMapMethod<String, dynamic>('buildRoute', {
         'startLat': origin.latitude, 'startLon': origin.longitude,
         'endLat': destination.latitude, 'endLon': destination.longitude,
+        'startBearing': origin.heading.isFinite && origin.speed >= 0.8 ? origin.heading : null,
+        'startSpeedKmh': (origin.speed * 3.6).clamp(0.0, 250.0),
       });
       if (result == null) throw Exception('Локальный маршрутизатор не вернул маршрут');
       final rawPoints = result['points'] as List<dynamic>? ?? [];
