@@ -451,7 +451,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final options = SymbolOptions(
       geometry: point,
       iconImage: 'bake_navigation_arrow',
-      iconSize: 1.28,
+      iconSize: 1.50,
       iconRotate: _navigationBearing,
       iconAnchor: 'center',
     );
@@ -476,12 +476,12 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       ..quadraticBezierTo(26, 20, 32, 3)
       ..close();
     canvas.drawPath(path, ui.Paint()
-      ..color = const ui.Color(0xFF075B32)
+      ..color = const ui.Color(0xFF061B3A)
       ..style = ui.PaintingStyle.stroke
       ..strokeWidth = 8
       ..strokeJoin = ui.StrokeJoin.round);
     canvas.drawPath(path, ui.Paint()
-      ..color = const ui.Color(0xFF20D66B)
+      ..color = const ui.Color(0xFF123F78)
       ..style = ui.PaintingStyle.fill);
     final highlight = ui.Path()
       ..moveTo(32, 12)
@@ -489,7 +489,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       ..lineTo(45, 48)
       ..close();
     canvas.drawPath(highlight, ui.Paint()
-      ..color = const ui.Color(0xFF9BFFC0)
+      ..color = const ui.Color(0xFF285B96)
       ..style = ui.PaintingStyle.fill);
     final picture = recorder.endRecording();
     final image = await picture.toImage(size.toInt(), size.toInt());
@@ -1449,57 +1449,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
                       : '${_distanceToNextManeuver.round()} м',
                       style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
                 ]),
-              ),
-            ),
-          ),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: const Color(0xEE11151B),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: const Color(0x55F2C94C),
-                      ),
-                    ),
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 11,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'BAKE',
-                            style: TextStyle(
-                              color: Color(0xFFF2C94C),
-                              fontSize: 19,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 1.4,
-                            ),
-                          ),
-                          SizedBox(width: 7),
-                          Text(
-                            'MAPS',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 19,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.2,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-                  _MapControl(icon: Icons.add, onPressed: _zoomIn),
-                  const SizedBox(width: 8),
-                  _MapControl(icon: Icons.remove, onPressed: _zoomOut),
-                  const SizedBox(width: 8),
-                  _MapControl(icon: Icons.public, onPressed: _resetView),
-                  const SizedBox(width: 8),
-                  _MapControl(icon: _isNight ? Icons.light_mode : Icons.dark_mode, onPressed: _toggleTheme),
-                ],
               ),
             ),
           ),
