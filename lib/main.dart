@@ -253,6 +253,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   double _distanceToNextManeuver = 0;
   double _navigationBearing = 0;
   LatLng? _previousGpsPoint;
+  LatLng? _lastMarkerPoint;
   dynamic _navigationSymbol;
   DateTime? _lastRerouteAt;
 
@@ -371,9 +372,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       await _updateNavigationProgress(position);
     }
     await _drawUserLocation();
-    if (_isNavigating) {
-      await _followNavigationCamera(position);
-    }
+    await _followUserCamera(position);
   }
 
   Future<void> _drawUserLocation() async {
@@ -522,6 +521,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       }
     }
     _previousGpsPoint = rawPoint;
+    _lastMarkerPoint = point;
     final options = SymbolOptions(
       geometry: point,
       iconImage: 'bake_navigation_arrow',
@@ -1069,15 +1069,20 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     }
   }
 
-  Future<void> _followNavigationCamera(Position position) async {
-    if (!_isNavigating || _mapController == null || !_mapLoaded) return;
-    final snapped = _snapPositionToActiveRoute(position);
-    await _mapController?.animateCamera(
+  Future<void> _followUserCamera(Position position) async {
+    final controller = _mapController;
+    if (controller == null || !_mapLoaded) return;
+    // Keep the camera target identical to the bird's snapped map coordinate.
+    // The map moves beneath the fixed screen-center position marker.
+    final target = _lastMarkerPoint ?? LatLng(position.latitude, position.longitude);
+    await controller.animateCamera(
       CameraUpdate.newCameraPosition(CameraPosition(
-        target: snapped,
-        zoom: 17.5, bearing: _navigationBearing, tilt: 48,
+        target: target,
+        zoom: _isNavigating ? 17.5 : _currentZoom,
+        bearing: _isNavigating ? _navigationBearing : 0,
+        tilt: _isNavigating ? 48 : 0,
       )),
-      duration: const Duration(milliseconds: 450),
+      duration: const Duration(milliseconds: 300),
     );
   }
 
