@@ -366,9 +366,12 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         ),
       );
     }
+    if (_isNavigating) {
+      // Match GPS to the active route before drawing the bird.
+      await _updateNavigationProgress(position);
+    }
     await _drawUserLocation();
     if (_isNavigating) {
-      await _updateNavigationProgress(position);
       await _followNavigationCamera(position);
     }
   }
@@ -446,11 +449,11 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       final py = ay + t * dy;
       final distanceSquared = px * px + py * py;
 
-      // A small continuity penalty prefers forward progress over a parallel
-      // segment at an intersection when both are almost equally close.
-      final continuityPenalty = math.max(0, lastSegment - i) * 2.0 +
-          math.max(0, i - lastSegment - 24) * 0.25;
-      final score = distanceSquared + continuityPenalty * continuityPenalty;
+      // Compare actual distance, with a small continuity preference.
+      // The penalty is in metres (not mixed into squared metres).
+      final continuityPenalty = math.max(0, lastSegment - i) * 1.5 +
+          math.max(0, i - lastSegment - 24) * 0.08;
+      final score = math.sqrt(distanceSquared) + continuityPenalty;
       if (score < bestDistanceSquared) {
         bestDistanceSquared = score;
         bestSegment = i;
@@ -909,21 +912,14 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   Future<void> _updateNavigationProgress(Position position) async {
     if (!_isNavigating || _navigationSteps.isEmpty || _routePoints.isEmpty) return;
-    var nearestDistance = double.infinity;
-    var nearestIndex = _routeProgressIndex;
-    final searchStart = math.max(0, _routeProgressIndex - 8).toInt();
-    final searchEnd = math.min(_routePoints.length - 1, _routeProgressIndex + 46).toInt();
-    for (var i = searchStart; i <= searchEnd; i++) {
-      final point = _routePoints[i];
-      final distance = Geolocator.distanceBetween(
-        position.latitude, position.longitude, point.latitude, point.longitude,
-      );
-      if (distance < nearestDistance) {
-        nearestDistance = distance;
-        nearestIndex = i;
-      }
-    }
-    _routeProgressIndex = nearestIndex;
+    // The route projection is the magnetic lock point. Measure GPS offset
+    // from it for off-route detection; do not let raw GPS move progress
+    // backwards onto a parallel street.
+    final snapped = _snapPositionToActiveRoute(position);
+    final nearestDistance = Geolocator.distanceBetween(
+      position.latitude, position.longitude,
+      snapped.latitude, snapped.longitude,
+    );
     while (_navigationStepIndex < _navigationSteps.length - 1) {
       final location = _navigationSteps[_navigationStepIndex]['location'] as List<dynamic>;
       final distance = Geolocator.distanceBetween(position.latitude, position.longitude,
