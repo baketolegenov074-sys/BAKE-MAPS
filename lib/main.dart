@@ -345,7 +345,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _positionSubscription = Geolocator.getPositionStream(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
-          distanceFilter: 10,
+          distanceFilter: 2,
         ),
       ).listen(_updateUserPosition);
     } catch (error) {
@@ -477,11 +477,42 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final controller = _mapController;
     if (controller == null || !_mapLoaded) return;
     final rawPoint = LatLng(position.latitude, position.longitude);
-    final point = _snapPositionToActiveRoute(position);
+    var point = _isNavigating ? _snapPositionToActiveRoute(position) : rawPoint;
+    var snappedToRoadGraph = false;
+    if (!_isNavigating && _isGraphReady) {
+      try {
+        final snap = await _routerChannel.invokeMapMethod<String, dynamic>(
+          'snapToRoad',
+          {
+            'latitude': position.latitude,
+            'longitude': position.longitude,
+            'maxDistanceMeters': 20.0,
+            'bearing': position.heading.isFinite ? position.heading : null,
+            'speedKmh': (position.speed * 3.6).clamp(0.0, 250.0),
+          },
+        );
+        if (snap != null) {
+          final latitude = (snap['latitude'] as num?)?.toDouble();
+          final longitude = (snap['longitude'] as num?)?.toDouble();
+          final distance = (snap['distanceMeters'] as num?)?.toDouble();
+          final bearing = (snap['bearing'] as num?)?.toDouble();
+          if (latitude != null && longitude != null &&
+              distance != null && distance <= 20.0) {
+            point = LatLng(latitude, longitude);
+            snappedToRoadGraph = true;
+            if (bearing != null && bearing.isFinite) {
+              _navigationBearing = bearing;
+            }
+          }
+        }
+      } catch (_) {
+        // Keep the raw GPS point if the offline road graph cannot answer.
+      }
+    }
     final previous = _previousGpsPoint;
-    // During navigation the route segment is authoritative for rotation.
-    // Outside navigation use GPS heading, then movement-derived bearing.
-    if (!_isNavigating) {
+    // During navigation the active route controls position and rotation.
+    // Outside navigation prefer the local road graph, then GPS heading.
+    if (!_isNavigating && !snappedToRoadGraph) {
       if (position.speed > 0.8 && position.heading.isFinite) {
         _navigationBearing = position.heading;
       } else if (previous != null &&

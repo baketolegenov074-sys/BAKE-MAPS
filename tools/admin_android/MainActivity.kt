@@ -93,6 +93,35 @@ class MainActivity : FlutterActivity() {
                         else result.error("ROUTE_BUILD_FAILED", message, null)
                     }
                 }
+                "snapToRoad" -> routerScope.launch {
+                    try {
+                        val latitude = call.argument<Double>("latitude") ?: error("Не задана широта")
+                        val longitude = call.argument<Double>("longitude") ?: error("Не задана долгота")
+                        val maxDistance = call.argument<Double>("maxDistanceMeters") ?: 20.0
+                        val bearing = call.argument<Double>("bearing")?.toFloat()
+                        val speedKmh = call.argument<Double>("speedKmh")?.toFloat() ?: 0f
+                        val snap = withContext(Dispatchers.Default) {
+                            if (!compactRouter.isReady()) null
+                            else compactRouter.snapToRoad(
+                                latitude = latitude,
+                                longitude = longitude,
+                                maxDistanceMeters = maxDistance.coerceIn(1.0, 20.0),
+                                bearing = bearing,
+                                currentSpeedKmh = speedKmh
+                            )
+                        }
+                        result.success(snap?.let {
+                            mapOf(
+                                "latitude" to it.latitude,
+                                "longitude" to it.longitude,
+                                "bearing" to it.bearing,
+                                "distanceMeters" to it.distanceMeters
+                            )
+                        })
+                    } catch (_: Exception) {
+                        result.success(null)
+                    }
+                }
                 else -> result.notImplemented()
             }
         }
