@@ -1714,23 +1714,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
               ],
             )),
           ),
-          if (_selectedPoint == null)
-            Positioned(
-            right: 18,
-            bottom: 88,
-            child: SafeArea(
-              child: FloatingActionButton(
-                heroTag: 'my-location',
-                tooltip: 'Моё местоположение',
-                onPressed: _isGettingLocation ? null : _goToMyLocation,
-                backgroundColor: const Color(0xEE11151B),
-                foregroundColor: const Color(0xFFF2C94C),
-                child: _isGettingLocation
-                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.my_location),
-              ),
-            ),
-          ),
           if (!_mapLoaded)
             const Center(
               child: CircularProgressIndicator(
