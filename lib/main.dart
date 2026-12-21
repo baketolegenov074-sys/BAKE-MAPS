@@ -247,6 +247,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   bool _isRerouting = false;
   List<LatLng> _routePoints = [];
   LatLng? _destinationRoadPoint;
+  bool _isPickingDestination = false;
+  LatLng? _pendingDestinationPoint;
+  bool _rebuildRouteAfterDestinationMove = false;
   List<Map<String, dynamic>> _navigationSteps = [];
   int _navigationStepIndex = 0;
   int _routeProgressIndex = 0;
@@ -393,7 +396,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           circleStrokeOpacity: 0.28, circleStrokeWidth: 1,
         ));
       }
-      if (_selectedPoint != null) {
+      if (_selectedPoint != null && !_isPickingDestination) {
         circles.add(CircleOptions(
           geometry: _selectedPoint!, circleRadius: 11, circleColor: '#F2C94C',
           circleOpacity: 1, circleStrokeColor: '#11151B', circleStrokeWidth: 3,
@@ -851,6 +854,42 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     } finally {
       client.close(force: true);
     }
+  }
+
+  void _startDestinationPicking() {
+    if (_selectedPoint == null || _isNavigating || _isBuildingRoute) return;
+    _rebuildRouteAfterDestinationMove = _routePoints.length > 1;
+    setState(() {
+      _isPickingDestination = true;
+      _pendingDestinationPoint = _selectedPoint;
+    });
+    _drawUserLocation();
+  }
+
+  Future<void> _cancelDestinationPicking() async {
+    final originalPoint = _selectedPoint;
+    setState(() {
+      _isPickingDestination = false;
+      _pendingDestinationPoint = null;
+    });
+    await _drawUserLocation();
+    if (originalPoint != null) {
+      await _mapController?.animateCamera(CameraUpdate.newCameraPosition(
+        CameraPosition(target: originalPoint, zoom: _currentZoom < 16 ? 17 : _currentZoom),
+      ));
+    }
+  }
+
+  Future<void> _confirmDestinationPicking() async {
+    final point = _pendingDestinationPoint;
+    if (point == null) return;
+    final rebuildRoute = _rebuildRouteAfterDestinationMove;
+    setState(() {
+      _isPickingDestination = false;
+      _pendingDestinationPoint = null;
+    });
+    await _showSelectedPoint(point);
+    if (rebuildRoute && mounted) await _buildRoute();
   }
 
   Future<void> _showSelectedPoint(LatLng point, {String? address}) async {
@@ -1616,7 +1655,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
             scrollGesturesEnabled: true,
             onMapCreated: _onMapCreated,
             onStyleLoadedCallback: _onStyleLoaded,
-            onCameraMove: (position) => _currentZoom = position.zoom,
+            onCameraMove: (position) {
+              _currentZoom = position.zoom;
+              if (_isPickingDestination) _pendingDestinationPoint = position.target;
+            },
             onMapClick: (point, coordinates) => _handleMapTap(coordinates),
           ),
           Positioned(
@@ -1807,7 +1849,66 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
             ),
           ),
 
-          if (_selectedPoint != null)
+          if (_isPickingDestination)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 34),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xEE11151B),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: const Color(0xFFF2C94C), width: 2),
+                            boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 10)],
+                          ),
+                          child: const Icon(Icons.person_pin_circle, color: Color(0xFFF2C94C), size: 34),
+                        ),
+                        Container(width: 3, height: 13, color: const Color(0xFFF2C94C)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          if (_isPickingDestination)
+            Positioned(
+              left: 16, right: 16, bottom: 16,
+              child: SafeArea(
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xF211151B),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0x99F2C94C)),
+                  ),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const Text('Передвиньте карту под меткой и подтвердите точку B',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 8),
+                    Row(children: [
+                      Expanded(child: OutlinedButton(
+                        onPressed: _cancelDestinationPicking,
+                        child: const Text('Отмена'),
+                      )),
+                      const SizedBox(width: 10),
+                      Expanded(child: FilledButton.icon(
+                        onPressed: _confirmDestinationPicking,
+                        icon: const Icon(Icons.check),
+                        label: const Text('Подтвердить'),
+                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFFF2C94C), foregroundColor: const Color(0xFF11151B)),
+                      )),
+                    ]),
+                  ]),
+                ),
+              ),
+            ),
+          if (_selectedPoint != null && !_isPickingDestination)
             Positioned(
               left: 16, right: 16, bottom: 16,
               child: SafeArea(
@@ -1840,6 +1941,15 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
                         if (_isRerouting)
                           const Text('Перестраиваем маршрут…', style: TextStyle(color: Color(0xFFF2C94C), fontSize: 12)),
+                      ],
+                      if (!_isNavigating) ...[
+                        const SizedBox(height: 4),
+                        SizedBox(width: double.infinity, child: OutlinedButton.icon(
+                          onPressed: _isBuildingRoute ? null : _startDestinationPicking,
+                          icon: const Icon(Icons.open_with),
+                          label: const Text('Переместить точку B'),
+                          style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFF2C94C)),
+                        )),
                       ],
                       const SizedBox(height: 6),
                       SizedBox(width: double.infinity, child: FilledButton.icon(
