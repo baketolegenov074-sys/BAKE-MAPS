@@ -404,9 +404,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
     // Search near the last matched segment first. This prevents jumping to a
     // nearby parallel road or another part of a loop when GPS drifts.
-    final lastSegment = _routeProgressIndex.clamp(0, _routePoints.length - 2);
-    final start = math.max(0, lastSegment - 8);
-    final end = math.min(_routePoints.length - 2, lastSegment + 45);
+    final lastSegment = _routeProgressIndex.clamp(0, _routePoints.length - 2).toInt();
+    final start = math.max(0, lastSegment - 8).toInt();
+    final end = math.min(_routePoints.length - 2, lastSegment + 45).toInt();
     final latScale = 111320.0;
     final lonScale = 111320.0 *
         math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
@@ -897,10 +897,17 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (!_isNavigating || _navigationSteps.isEmpty || _routePoints.isEmpty) return;
     var nearestDistance = double.infinity;
     var nearestIndex = _routeProgressIndex;
-    for (var i = 0; i < _routePoints.length; i++) {
+    final searchStart = math.max(0, _routeProgressIndex - 8).toInt();
+    final searchEnd = math.min(_routePoints.length - 1, _routeProgressIndex + 46).toInt();
+    for (var i = searchStart; i <= searchEnd; i++) {
       final point = _routePoints[i];
-      final distance = Geolocator.distanceBetween(position.latitude, position.longitude, point.latitude, point.longitude);
-      if (distance < nearestDistance) { nearestDistance = distance; nearestIndex = i; }
+      final distance = Geolocator.distanceBetween(
+        position.latitude, position.longitude, point.latitude, point.longitude,
+      );
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearestIndex = i;
+      }
     }
     _routeProgressIndex = nearestIndex;
     while (_navigationStepIndex < _navigationSteps.length - 1) {
