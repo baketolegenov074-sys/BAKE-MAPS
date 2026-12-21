@@ -742,6 +742,116 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   Future<void> _handleMapTap(LatLng coordinates) async => _showSelectedPoint(coordinates);
 
+  String _tappedStreetLabel(Map<String, dynamic> properties) {
+    final address = properties['address'] is Map
+        ? properties['address'] as Map<String, dynamic>
+        : properties;
+    final street = (address['street'] ?? address['road'] ?? properties['name'] ?? '').toString().trim();
+    final house = (address['housenumber'] ?? address['house_number'] ?? '').toString().trim();
+    final district = (address['district'] ?? address['suburb'] ?? address['neighbourhood'] ?? '').toString().trim();
+    final city = (address['city'] ?? address['town'] ?? address['village'] ?? '').toString().trim();
+    return [street, house, district, city]
+        .where((value) => value.isNotEmpty)
+        .toSet()
+        .join(', ');
+  }
+
+  Future<String?> _resolveTappedStreet(LatLng point) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    final lat = point.latitude.toString();
+    final lon = point.longitude.toString();
+    try {
+      // 1. Photon: primary reverse-geocoder.
+      try {
+        final uri = Uri.https('photon.komoot.io', '/reverse/', {
+          'lat': lat, 'lon': lon, 'lang': 'ru',
+        });
+        final request = await client.getUrl(uri).timeout(const Duration(seconds: 8));
+        request.headers.set(HttpHeaders.userAgentHeader, 'BAKE-MAPS/1.0');
+        request.headers.set(HttpHeaders.acceptLanguageHeader, 'ru,kk,en;q=0.8');
+        final response = await request.close().timeout(const Duration(seconds: 8));
+        if (response.statusCode == HttpStatus.ok) {
+          final data = jsonDecode(await response.transform(utf8.decoder).join())
+              as Map<String, dynamic>;
+          final features = data['features'] as List<dynamic>? ?? [];
+          for (final item in features.whereType<Map<String, dynamic>>()) {
+            final label = _tappedStreetLabel(
+              item['properties'] as Map<String, dynamic>? ?? {},
+            );
+            if (label.isNotEmpty) return label;
+          }
+        }
+      } catch (_) {}
+
+      // 2. Overpass: find a named road close to the exact tapped coordinates.
+      try {
+        final query = '[out:json][timeout:8];way(around:45,$lat,$lon)["highway"]["name"];out tags center;';
+        final uri = Uri.https('overpass-api.de', '/api/interpreter');
+        final request = await client.postUrl(uri).timeout(const Duration(seconds: 8));
+        request.headers.set(HttpHeaders.userAgentHeader, 'BAKE-MAPS/1.0');
+        request.headers.contentType = ContentType.text;
+        request.write(query);
+        final response = await request.close().timeout(const Duration(seconds: 10));
+        if (response.statusCode == HttpStatus.ok) {
+          final data = jsonDecode(await response.transform(utf8.decoder).join())
+              as Map<String, dynamic>;
+          final elements = data['elements'] as List<dynamic>? ?? [];
+          Map<String, dynamic>? nearest;
+          var nearestDistance = double.infinity;
+          for (final item in elements.whereType<Map<String, dynamic>>()) {
+            final tags = item['tags'] as Map<String, dynamic>? ?? {};
+            final name = (tags['name'] ?? '').toString().trim();
+            final center = item['center'] as Map<String, dynamic>?;
+            if (name.isEmpty || center == null) continue;
+            final roadPoint = LatLng(
+              (center['lat'] as num).toDouble(),
+              (center['lon'] as num).toDouble(),
+            );
+            final distance = Geolocator.distanceBetween(
+              point.latitude, point.longitude,
+              roadPoint.latitude, roadPoint.longitude,
+            );
+            if (distance < nearestDistance) {
+              nearestDistance = distance;
+              nearest = tags;
+            }
+          }
+          if (nearest != null) {
+            final label = _tappedStreetLabel(nearest);
+            if (label.isNotEmpty) return label;
+          }
+        }
+      } catch (_) {}
+
+      // 3. Nominatim: final fallback.
+      try {
+        final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
+          'lat': lat,
+          'lon': lon,
+          'format': 'jsonv2',
+          'addressdetails': '1',
+          'zoom': '18',
+          'accept-language': 'ru,kk,en',
+        });
+        final request = await client.getUrl(uri).timeout(const Duration(seconds: 8));
+        request.headers.set(HttpHeaders.userAgentHeader, 'BAKE-MAPS/1.0 (reverse geocoding)');
+        request.headers.set(HttpHeaders.acceptLanguageHeader, 'ru,kk,en;q=0.8');
+        final response = await request.close().timeout(const Duration(seconds: 10));
+        if (response.statusCode == HttpStatus.ok) {
+          final data = jsonDecode(await response.transform(utf8.decoder).join())
+              as Map<String, dynamic>;
+          final label = _tappedStreetLabel(
+            data['address'] as Map<String, dynamic>? ?? {},
+          );
+          if (label.isNotEmpty) return label;
+        }
+      } catch (_) {}
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   Future<void> _showSelectedPoint(LatLng point, {String? address}) async {
     if (!mounted) return;
     await _mapController?.clearLines();
@@ -763,33 +873,12 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     );
     await _drawUserLocation();
     if (address != null) return;
-    final client = HttpClient();
-    try {
-      final uri = Uri.https('photon.komoot.io', '/reverse/', {
-        'lat': point.latitude.toString(), 'lon': point.longitude.toString(), 'lang': 'ru',
-      });
-      final request = await client.getUrl(uri);
-      request.headers.set(HttpHeaders.userAgentHeader, 'BAKE-MAPS/1.0');
-      final response = await request.close();
-      final data = jsonDecode(await response.transform(utf8.decoder).join()) as Map<String, dynamic>;
-      final features = data['features'] as List<dynamic>? ?? [];
-      final feature = features.isEmpty ? null : features.first as Map<String, dynamic>;
-      final label = feature == null ? 'Точка на карте' : _addressLabel(feature);
-      if (!mounted) return;
-      setState(() {
-        _selectedAddress = label.isEmpty ? 'Точка на карте' : label;
-        _isResolvingPoint = false;
-      });
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _selectedAddress = 'Адрес не найден; координаты точки сохранены';
-          _isResolvingPoint = false;
-        });
-      }
-    } finally {
-      client.close(force: true);
-    }
+    final label = await _resolveTappedStreet(point);
+    if (!mounted) return;
+    setState(() {
+      _selectedAddress = label ?? 'Улица не найдена рядом с точкой';
+      _isResolvingPoint = false;
+    });
   }
 
   String _maneuverInstruction(Map<String, dynamic> step) {
