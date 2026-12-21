@@ -479,7 +479,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final rawPoint = LatLng(position.latitude, position.longitude);
     var point = _isNavigating ? _snapPositionToActiveRoute(position) : rawPoint;
     var snappedToRoadGraph = false;
-    if (!_isNavigating && _isGraphReady) {
+    if (!_isNavigating) {
       try {
         final snap = await _routerChannel.invokeMapMethod<String, dynamic>(
           'snapToRoad',
