@@ -1021,7 +1021,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _navigationStepIndex = _navigationSteps.length > 1 ? 1 : 0;
     });
     await _updateNavigationProgress(_currentPosition!);
-    await _followNavigationCamera(_currentPosition!);
+    await _drawUserLocation();
+    await _followUserCamera(_currentPosition!);
   }
 
   Future<void> _finishNavigation() async {
