@@ -78,7 +78,13 @@ class MainActivity : FlutterActivity() {
                         val endLon = call.argument<Double>("endLon") ?: error("Не задана конечная долгота")
                         val payload = withContext(Dispatchers.Default) {
                             check(compactRouter.isReady()) { "Граф дорог не загружен" }
-                            val route = compactRouter.calculate(startLat, startLon, endLat, endLon)
+                            val startBearing = call.argument<Double>("startBearing")?.toFloat()
+                            val startSpeedKmh = call.argument<Double>("startSpeedKmh")?.toFloat() ?: 0f
+                            val route = compactRouter.calculate(
+                                startLat, startLon, endLat, endLon,
+                                startBearing = startBearing,
+                                startSpeedKmh = startSpeedKmh
+                            )
                             mapOf(
                                 "points" to route.coordinates.map { listOf(it.first, it.second) },
                                 "distanceMeters" to route.distanceMeters.toDouble(),
