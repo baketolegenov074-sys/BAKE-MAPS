@@ -103,7 +103,7 @@ class MainActivity : FlutterActivity() {
                     try {
                         val latitude = call.argument<Double>("latitude") ?: error("Не задана широта")
                         val longitude = call.argument<Double>("longitude") ?: error("Не задана долгота")
-                        val maxDistance = call.argument<Double>("maxDistanceMeters") ?: 20.0
+                        val maxDistance = call.argument<Double>("maxDistanceMeters") ?: 60.0
                         val bearing = call.argument<Double>("bearing")?.toFloat()
                         val speedKmh = call.argument<Double>("speedKmh")?.toFloat() ?: 0f
                         val snap = withContext(Dispatchers.Default) {
@@ -111,7 +111,7 @@ class MainActivity : FlutterActivity() {
                             else compactRouter.snapToRoad(
                                 latitude = latitude,
                                 longitude = longitude,
-                                maxDistanceMeters = maxDistance.coerceIn(1.0, 20.0),
+                                maxDistanceMeters = maxDistance.coerceIn(1.0, 60.0),
                                 bearing = bearing,
                                 currentSpeedKmh = speedKmh
                             )
