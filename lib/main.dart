@@ -903,9 +903,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   Future<void> _followNavigationCamera(Position position) async {
     if (!_isNavigating || _mapController == null || !_mapLoaded) return;
+    final snapped = _snapPositionToActiveRoute(position);
     await _mapController?.animateCamera(
       CameraUpdate.newCameraPosition(CameraPosition(
-        target: LatLng(position.latitude, position.longitude),
+        target: snapped,
         zoom: 17.5, bearing: _navigationBearing, tilt: 48,
       )),
       duration: const Duration(milliseconds: 450),
