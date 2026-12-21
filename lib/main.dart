@@ -401,11 +401,21 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (!_isNavigating || _routePoints.length < 2) {
       return LatLng(position.latitude, position.longitude);
     }
+
+    // Search near the last matched segment first. This prevents jumping to a
+    // nearby parallel road or another part of a loop when GPS drifts.
+    final lastSegment = _routeProgressIndex.clamp(0, _routePoints.length - 2);
+    final start = math.max(0, lastSegment - 8);
+    final end = math.min(_routePoints.length - 2, lastSegment + 45);
     final latScale = 111320.0;
-    final lonScale = 111320.0 * math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
+    final lonScale = 111320.0 *
+        math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
     var bestDistanceSquared = double.infinity;
     LatLng? bestPoint;
-    for (var i = 0; i < _routePoints.length - 1; i++) {
+    var bestSegment = lastSegment;
+    var bestBearing = _navigationBearing;
+
+    for (var i = start; i <= end; i++) {
       final a = _routePoints[i];
       final b = _routePoints[i + 1];
       final ax = (a.longitude - position.longitude) * lonScale;
@@ -421,17 +431,29 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       final px = ax + t * dx;
       final py = ay + t * dy;
       final distanceSquared = px * px + py * py;
-      if (distanceSquared < bestDistanceSquared) {
-        bestDistanceSquared = distanceSquared;
+
+      // A small continuity penalty prefers forward progress over a parallel
+      // segment at an intersection when both are almost equally close.
+      final continuityPenalty = math.max(0, lastSegment - i) * 0.35 +
+          math.max(0, i - lastSegment - 24) * 0.12;
+      final score = distanceSquared + continuityPenalty * continuityPenalty;
+      if (score < bestDistanceSquared) {
+        bestDistanceSquared = score;
+        bestSegment = i;
         bestPoint = LatLng(
           position.latitude + py / latScale,
           position.longitude + px / lonScale,
         );
-        _navigationBearing = _bearingBetween(a, b);
+        bestBearing = _bearingBetween(a, b);
       }
     }
-    // Keep the marker attached to the active route, even when GPS drifts.
-    return bestPoint ?? LatLng(position.latitude, position.longitude);
+
+    if (bestPoint == null) {
+      return LatLng(position.latitude, position.longitude);
+    }
+    _routeProgressIndex = bestSegment;
+    _navigationBearing = bestBearing;
+    return bestPoint;
   }
 
   Future<void> _updateNavigationMarker(Position position) async {
@@ -440,12 +462,16 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final rawPoint = LatLng(position.latitude, position.longitude);
     final point = _snapPositionToActiveRoute(position);
     final previous = _previousGpsPoint;
-    if (position.speed > 0.8 && position.heading.isFinite) {
-      _navigationBearing = position.heading;
-    } else if (previous != null &&
-        Geolocator.distanceBetween(previous.latitude, previous.longitude,
-          rawPoint.latitude, rawPoint.longitude) > 2) {
-      _navigationBearing = _bearingBetween(previous, rawPoint);
+    // During navigation the route segment is authoritative for rotation.
+    // Outside navigation use GPS heading, then movement-derived bearing.
+    if (!_isNavigating) {
+      if (position.speed > 0.8 && position.heading.isFinite) {
+        _navigationBearing = position.heading;
+      } else if (previous != null &&
+          Geolocator.distanceBetween(previous.latitude, previous.longitude,
+            rawPoint.latitude, rawPoint.longitude) > 2) {
+        _navigationBearing = _bearingBetween(previous, rawPoint);
+      }
     }
     _previousGpsPoint = rawPoint;
     final options = SymbolOptions(
