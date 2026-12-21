@@ -1490,7 +1490,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
             top: 12,
             child: SafeArea(
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                 decoration: BoxDecoration(
                   color: const Color(0xF211151B),
                   borderRadius: BorderRadius.circular(16),
@@ -1502,9 +1502,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
                     _navigationInstruction.toLowerCase().contains('налево') ? Icons.turn_left :
                     _navigationInstruction.toLowerCase().contains('направо') ? Icons.turn_right :
                     _navigationInstruction.toLowerCase().contains('развер') ? Icons.u_turn_left : Icons.straight,
-                    color: const Color(0xFF35D879), size: 30,
+                    color: const Color(0xFF35D879), size: 26,
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 8),
                   Expanded(child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
@@ -1524,11 +1524,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
                         const Text('Перестраиваем маршрут…', style: TextStyle(color: Color(0xFFF2C94C), fontSize: 12)),
                     ],
                   )),
-                  if (_isNavigating)
-                    Text(_distanceToNextManeuver >= 1000
-                      ? '${(_distanceToNextManeuver / 1000).toStringAsFixed(1)} км'
-                      : '${_distanceToNextManeuver.round()} м',
-                      style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
+
                 ]),
               ),
             ),
@@ -1681,7 +1677,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
               left: 16, right: 16, bottom: 16,
               child: SafeArea(
                 child: Container(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 10, 14),
+                  padding: const EdgeInsets.fromLTRB(12, 7, 8, 9),
                   decoration: BoxDecoration(
                     color: const Color(0xF211151B),
                     borderRadius: BorderRadius.circular(18),
@@ -1696,7 +1692,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
                         const Icon(Icons.location_on, color: Color(0xFFF2C94C)),
                         const SizedBox(width: 8),
                         Expanded(child: Text(_selectedAddress, maxLines: 2, overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15))),
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14))),
                         IconButton(tooltip: 'Закрыть', onPressed: _closeSelectedPoint,
                           icon: const Icon(Icons.close, color: Colors.white70)),
                       ]),
@@ -1705,19 +1701,19 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
                       if (_isNavigating) ...[
                         const SizedBox(height: 8),
                         Text(_navigationInstruction,
-                          style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
-                        if (_navigationSteps.isNotEmpty)
-                          Text('До манёвра: ${_formatDistance(_distanceToNextManeuver)}',
-                            style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                          style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800)),
+
                         if (_isRerouting)
                           const Text('Перестраиваем маршрут…', style: TextStyle(color: Color(0xFFF2C94C), fontSize: 12)),
                       ],
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 6),
                       SizedBox(width: double.infinity, child: FilledButton.icon(
                         onPressed: _isBuildingRoute ? null : _isNavigating ? _finishNavigation : _routePoints.length > 1 ? _startNavigation : _buildRoute,
                         style: FilledButton.styleFrom(
                           backgroundColor: _isNavigating ? const Color(0xFFCE3B3B) : const Color(0xFFF2C94C),
                           foregroundColor: _isNavigating ? Colors.white : const Color(0xFF11151B),
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(vertical: 8),
                         ),
                         icon: _isBuildingRoute
                           ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
