@@ -2,26 +2,100 @@ package com.bakemaps.bake_maps
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import java.io.File
 import androidx.documentfile.provider.DocumentFile
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 
 class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "com.bakemaps.admin/pmtiles"
         private const val REQUEST_PMTILES = 7412
         private const val REQUEST_SHARED_FOLDER = 7413
+        private const val REQUEST_ROUTER_GRAPH = 7414
+        private const val ROUTER_CHANNEL = "com.bakemaps.bake_maps/router"
         private const val PREFS = "bake_maps_shared"
         private const val TREE_URI = "tree_uri"
         private const val MAP_TREE_URI = "map_tree_uri"
     }
     private var pending: MethodChannel.Result? = null
     private var pendingFolder: MethodChannel.Result? = null
+    private var pendingGraph: MethodChannel.Result? = null
+    private val routerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val compactRouter by lazy { CompactGraphRouter(this) }
     private var server: PmtilesSafRangeServer? = null
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        MethodChannel(engine.dartExecutor.binaryMessenger, ROUTER_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "initRouter" -> routerScope.launch {
+                    val ready = withContext(Dispatchers.IO) {
+                        val target = File(filesDir, "kazakhstan.bri")
+                        File(filesDir, "kazakhstan.bri.part").delete()
+                        try {
+                            compactRouter.close()
+                            if (!target.isFile || target.length() <= 0L) false
+                            else {
+                                compactRouter.openBundledFile(target)
+                                compactRouter.isReady()
+                            }
+                        } catch (_: Exception) {
+                            compactRouter.close()
+                            false
+                        }
+                    }
+                    result.success(mapOf("ready" to ready))
+                }
+                "pickAndImportGraph" -> {
+                    if (pendingGraph != null) result.error("BUSY", "Выбор графа уже открыт", null)
+                    else {
+                        pendingGraph = result
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                        }
+                        startActivityForResult(intent, REQUEST_ROUTER_GRAPH)
+                    }
+                }
+                "buildRoute" -> routerScope.launch {
+                    try {
+                        val startLat = call.argument<Double>("startLat") ?: error("Не задана начальная широта")
+                        val startLon = call.argument<Double>("startLon") ?: error("Не задана начальная долгота")
+                        val endLat = call.argument<Double>("endLat") ?: error("Не задана конечная широта")
+                        val endLon = call.argument<Double>("endLon") ?: error("Не задана конечная долгота")
+                        val payload = withContext(Dispatchers.Default) {
+                            check(compactRouter.isReady()) { "Граф дорог не загружен" }
+                            val route = compactRouter.calculate(startLat, startLon, endLat, endLon)
+                            mapOf(
+                                "points" to route.coordinates.map { listOf(it.first, it.second) },
+                                "distanceMeters" to route.distanceMeters.toDouble(),
+                                "durationSeconds" to route.durationSeconds.toDouble(),
+                                "steps" to buildRouteSteps(route.coordinates)
+                            )
+                        }
+                        result.success(payload)
+                    } catch (error: Exception) {
+                        val message = error.message ?: "Не удалось построить маршрут"
+                        if (message == "Граф дорог не загружен") result.error("GRAPH_NOT_READY", message, null)
+                        else result.error("ROUTE_BUILD_FAILED", message, null)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "hasSharedFolder" -> {
@@ -107,6 +181,36 @@ class MainActivity : FlutterActivity() {
             }
         }
     }
+    private fun buildRouteSteps(points: List<Pair<Double, Double>>): List<Map<String, Any>> {
+        if (points.isEmpty()) return emptyList()
+        fun location(point: Pair<Double, Double>) = listOf(point.second, point.first)
+        fun bearing(a: Pair<Double, Double>, b: Pair<Double, Double>): Double {
+            val lat1 = Math.toRadians(a.first)
+            val lat2 = Math.toRadians(b.first)
+            val dLon = Math.toRadians(b.second - a.second)
+            return (Math.toDegrees(atan2(sin(dLon) * cos(lat2),
+                cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLon))) + 360.0) % 360.0
+        }
+        val steps = mutableListOf<Map<String, Any>>()
+        steps.add(mapOf("location" to location(points.first()), "distance" to 0.0, "name" to "",
+            "maneuver" to mapOf("type" to "depart", "modifier" to "straight"),
+            "instruction" to "Начните движение"))
+        for (index in 1 until points.lastIndex) {
+            val delta = (bearing(points[index], points[index + 1]) -
+                bearing(points[index - 1], points[index]) + 540.0) % 360.0 - 180.0
+            if (abs(delta) >= 30.0) {
+                val modifier = if (delta > 0) "right" else "left"
+                steps.add(mapOf("location" to location(points[index]), "distance" to 0.0, "name" to "",
+                    "maneuver" to mapOf("type" to "turn", "modifier" to modifier),
+                    "instruction" to if (modifier == "right") "Поверните направо" else "Поверните налево"))
+            }
+        }
+        if (points.size > 1) steps.add(mapOf("location" to location(points.last()), "distance" to 0.0, "name" to "",
+            "maneuver" to mapOf("type" to "arrive", "modifier" to "straight"),
+            "instruction" to "Вы прибыли в пункт назначения"))
+        return steps
+    }
+
     private fun startPmtilesFromSavedFolder(): String? {
         // The standard app reads the PMTiles archive owned by ADMIN through its provider.
         if (!packageName.endsWith(".admin")) {
@@ -163,6 +267,42 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Retained for Android compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_ROUTER_GRAPH) {
+            val callback = pendingGraph
+            pendingGraph = null
+            if (resultCode != Activity.RESULT_OK || data?.data == null) {
+                callback?.success(mapOf("ready" to compactRouter.isReady(), "cancelled" to true))
+                return
+            }
+            val uri = data.data!!
+            routerScope.launch {
+                try {
+                    val ready = withContext(Dispatchers.IO) {
+                        val displayName = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                        require(displayName?.endsWith(".bri", ignoreCase = true) == true) { "Выберите файл с расширением .bri" }
+                        val target = File(filesDir, "kazakhstan.bri")
+                        val part = File(filesDir, "kazakhstan.bri.part")
+                        part.delete()
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            part.outputStream().buffered().use { output -> input.copyTo(output, 1024 * 1024) }
+                        } ?: error("Не удалось открыть выбранный файл")
+                        val validator = CompactGraphRouter(this@MainActivity)
+                        try { validator.openBundledFile(part) } finally { validator.close() }
+                        compactRouter.close()
+                        if (target.exists() && !target.delete()) error("Не удалось заменить старый граф")
+                        if (!part.renameTo(target)) error("Не удалось сохранить граф в памяти приложения")
+                        compactRouter.openBundledFile(target)
+                        compactRouter.isReady()
+                    }
+                    callback?.success(mapOf("ready" to ready, "cancelled" to false))
+                } catch (error: Exception) {
+                    File(filesDir, "kazakhstan.bri.part").delete()
+                    callback?.error("GRAPH_IMPORT_FAILED", error.message ?: "Не удалось загрузить граф", null)
+                }
+            }
+            return
+        }
         if (requestCode == REQUEST_SHARED_FOLDER + 1) {
             val callback = pendingFolder; pendingFolder = null
             if (resultCode != Activity.RESULT_OK || data?.data == null) { callback?.success(false); return }
@@ -202,6 +342,9 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         pending?.success(null); pending = null
         pendingFolder?.success(null); pendingFolder = null
+        pendingGraph?.success(null); pendingGraph = null
+        routerScope.cancel()
+        try { compactRouter.close() } catch (_: Exception) {}
         server?.close(); server = null
         super.onDestroy()
     }

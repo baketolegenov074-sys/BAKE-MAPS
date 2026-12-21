@@ -139,6 +139,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       'https://demotiles.maplibre.org/style.json';
   static const String _mapFileName = 'kazakhstan.pmtiles';
   static const MethodChannel _sharedChannel = MethodChannel('com.bakemaps.admin/pmtiles');
+  static const MethodChannel _routerChannel = MethodChannel('com.bakemaps.bake_maps/router');
   List<Map<String, dynamic>> _sharedFeatures = [];
   bool _hasSharedEditsFolder = false;
 
@@ -223,6 +224,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   String _styleString = _developmentStyleUrl;
   bool _mapLoaded = false;
   bool _isImporting = false;
+  bool _isImportingGraph = false;
+  bool _isGraphReady = false;
   bool _hasLocalMap = false;
   bool _isNight = false;
   String? _dayStyleString;
@@ -273,6 +276,31 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (!meters.isFinite) return '';
     if (meters < 1000) return '${meters.round()} м';
     return '${(meters / 1000).toStringAsFixed(1)} км';
+  }
+
+  Future<void> _initializeRouter() async {
+    try {
+      final status = await _routerChannel.invokeMapMethod<String, dynamic>('initRouter');
+      if (mounted) setState(() => _isGraphReady = status?['ready'] == true);
+    } catch (_) {
+      if (mounted) setState(() => _isGraphReady = false);
+    }
+  }
+
+  Future<void> _importGraph() async {
+    if (_isImportingGraph) return;
+    setState(() => _isImportingGraph = true);
+    try {
+      final result = await _routerChannel.invokeMapMethod<String, dynamic>('pickAndImportGraph');
+      if (!mounted) return;
+      final ready = result?['ready'] == true;
+      setState(() => _isGraphReady = ready);
+      if (ready) _showMessage('Граф дорог загружен. Можно строить маршрут.');
+    } on PlatformException catch (error) {
+      if (mounted) _showMessage('Не удалось загрузить граф: ${error.message ?? error.code}');
+    } finally {
+      if (mounted) setState(() => _isImportingGraph = false);
+    }
   }
 
   Future<void> _initializeLocation() async {
@@ -714,49 +742,32 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         _isRerouting = true;
       }
     });
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
     try {
-      final uri = Uri.parse(
-        'https://router.project-osrm.org/route/v1/driving/'
-        '${origin.longitude},${origin.latitude};'
-        '${destination.longitude},${destination.latitude}'
-        '?overview=full&geometries=geojson&steps=true&alternatives=false',
-      );
-      final request = await client.getUrl(uri);
-      request.headers.set(HttpHeaders.userAgentHeader, 'BAKE-MAPS/1.0');
-      final response = await request.close().timeout(const Duration(seconds: 20));
-      final body = await response.transform(utf8.decoder).join().timeout(const Duration(seconds: 20));
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw Exception('Сервер маршрутов ответил ${response.statusCode}');
+      if (!_isGraphReady) {
+        final status = await _routerChannel.invokeMapMethod<String, dynamic>('initRouter');
+        _isGraphReady = status?['ready'] == true;
       }
-      final data = jsonDecode(body) as Map<String, dynamic>;
-      if (data['code'] != 'Ok') throw Exception((data['message'] ?? 'Маршрут не найден').toString());
-      final routes = data['routes'] as List<dynamic>? ?? [];
-      if (routes.isEmpty) throw Exception('Маршрут не найден');
-      final route = routes.first as Map<String, dynamic>;
-      final coords = (route['geometry'] as Map<String, dynamic>)['coordinates'] as List<dynamic>;
-      final points = coords.map((v) {
-        final pair = v as List<dynamic>;
-        return LatLng((pair[1] as num).toDouble(), (pair[0] as num).toDouble());
+      if (!_isGraphReady) {
+        _showMessage('Нажмите «Загрузить граф (.bri)» внизу справа');
+        return;
+      }
+      final result = await _routerChannel.invokeMapMethod<String, dynamic>('buildRoute', {
+        'startLat': origin.latitude, 'startLon': origin.longitude,
+        'endLat': destination.latitude, 'endLon': destination.longitude,
+      });
+      if (result == null) throw Exception('Локальный маршрутизатор не вернул маршрут');
+      final rawPoints = result['points'] as List<dynamic>? ?? [];
+      final points = rawPoints.map((value) {
+        final pair = value as List<dynamic>;
+        return LatLng((pair[0] as num).toDouble(), (pair[1] as num).toDouble());
       }).toList();
-      final steps = <Map<String, dynamic>>[];
-      final legs = route['legs'] as List<dynamic>? ?? [];
-      for (final legValue in legs) {
-        final leg = legValue as Map<String, dynamic>;
-        for (final stepValue in (leg['steps'] as List<dynamic>? ?? [])) {
-          final step = stepValue as Map<String, dynamic>;
-          final maneuver = step['maneuver'] as Map<String, dynamic>? ?? {};
-          final location = maneuver['location'] as List<dynamic>?;
-          if (location == null || location.length < 2) continue;
-          steps.add({
-            'location': [(location[0] as num).toDouble(), (location[1] as num).toDouble()],
-            'distance': (step['distance'] as num?)?.toDouble() ?? 0.0,
-            'name': (step['name'] ?? '').toString(),
-            'maneuver': maneuver,
-            'instruction': _maneuverInstruction(step),
-          });
-        }
-      }
+      final rawSteps = result['steps'] as List<dynamic>? ?? [];
+      final steps = rawSteps.map((value) {
+        final step = Map<String, dynamic>.from(value as Map);
+        step['instruction'] = (step['instruction'] ?? _maneuverInstruction(step)).toString();
+        return step;
+      }).toList();
+      if (points.length < 2) throw Exception('Маршрут содержит недостаточно точек');
       _routePoints = points;
       _navigationSteps = steps;
       _navigationStepIndex = steps.length > 1 ? 1 : 0;
@@ -764,16 +775,22 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       await _drawRouteLine();
       if (!mounted) return;
       setState(() {
-        _routeDistanceKm = (route['distance'] as num).toDouble() / 1000;
-        _routeDurationMinutes = (route['duration'] as num).toDouble() / 60;
+        _routeDistanceKm = (result['distanceMeters'] as num).toDouble() / 1000;
+        _routeDurationMinutes = (result['durationSeconds'] as num).toDouble() / 60;
         _navigationInstruction = steps.length > 1 ? steps[1]['instruction'] as String : 'Продолжайте движение';
         _distanceToNextManeuver = 0;
         if (reroute) _isNavigating = true;
       });
     } catch (error) {
-      if (mounted && !reroute) _showMessage('Не удалось построить маршрут: $error');
+      if (mounted && !reroute) {
+        if (error is PlatformException && error.code == 'GRAPH_NOT_READY') {
+          setState(() => _isGraphReady = false);
+          _showMessage('Нажмите «Загрузить граф (.bri)» внизу справа');
+        } else {
+          _showMessage('Не удалось построить маршрут: $error');
+        }
+      }
     } finally {
-      client.close(force: true);
       if (mounted) setState(() { _isBuildingRoute = false; _isRerouting = false; });
     }
   }
@@ -1269,6 +1286,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     WidgetsBinding.instance.addObserver(this);
     _loadLocalMapIfPresent();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initializeRouter();
       _initializeLocation();
     });
   }
@@ -1566,32 +1584,40 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           ),
           if (_selectedPoint == null)
             Positioned(
-            right: 16,
-            bottom: 16,
-            child: SafeArea(
-              child: FloatingActionButton.extended(
-                heroTag: 'import-kazakhstan-map',
-                onPressed: _isImporting ? null : _importMap,
-                backgroundColor: const Color(0xFFF2C94C),
-                foregroundColor: const Color(0xFF11151B),
-                icon: _isImporting
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Color(0xFF11151B),
-                        ),
-                      )
-                    : Icon(_hasLocalMap ? Icons.check_circle : Icons.folder_open),
-                label: Text(_isImporting
-                    ? 'Подключение…'
-                    : _hasLocalMap
-                        ? 'Карта подключена'
-                        : 'Подключить карту'),
+              right: 16, bottom: 16,
+              child: SafeArea(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    FilledButton.tonalIcon(
+                      onPressed: _isImportingGraph ? null : _importGraph,
+                      icon: _isImportingGraph
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                          : Icon(_isGraphReady ? Icons.check_circle : Icons.route),
+                      label: Text(_isImportingGraph ? 'Загрузка графа…' :
+                          _isGraphReady ? 'Граф загружен' : 'Загрузить граф (.bri)'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xEE11151B),
+                        foregroundColor: const Color(0xFFF2C94C),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    FloatingActionButton.extended(
+                      heroTag: 'import-kazakhstan-map',
+                      onPressed: _isImporting ? null : _importMap,
+                      backgroundColor: const Color(0xFFF2C94C),
+                      foregroundColor: const Color(0xFF11151B),
+                      icon: _isImporting
+                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF11151B)))
+                          : Icon(_hasLocalMap ? Icons.check_circle : Icons.folder_open),
+                      label: Text(_isImporting ? 'Подключение…' :
+                          _hasLocalMap ? 'Карта подключена' : 'Подключить карту'),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
           if (!_mapLoaded)
             const Center(
               child: CircularProgressIndicator(

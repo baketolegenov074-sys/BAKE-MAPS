@@ -40,6 +40,7 @@ jobs:
         run: |
           mkdir -p android/app/src/main/kotlin/com/bakemaps/bake_maps
           cp tools/admin_android/MainActivity.kt android/app/src/main/kotlin/com/bakemaps/bake_maps/MainActivity.kt
+          cp tools/admin_android/CompactGraphRouter.kt android/app/src/main/kotlin/com/bakemaps/bake_maps/CompactGraphRouter.kt
           cp tools/admin_android/SharedEditsProvider.kt android/app/src/main/kotlin/com/bakemaps/bake_maps/SharedEditsProvider.kt
           cp tools/admin_android/PmtilesSafRangeServer.kt android/app/src/main/kotlin/com/bakemaps/bake_maps/PmtilesSafRangeServer.kt
           python3 - <<'PY'
@@ -47,12 +48,17 @@ jobs:
           p = Path('android/app/build.gradle.kts')
           s = p.read_text()
           dep_marker = 'dependencies {'
-          if 'androidx.documentfile:documentfile' not in s:
-              dependency = '    implementation("androidx.documentfile:documentfile:1.0.1")'
-              if dep_marker in s:
-                  s = s.replace(dep_marker, dep_marker + '\n' + dependency, 1)
-              else:
-                  s += '\n\ndependencies {\n' + dependency + '\n}\n'
+          dependencies = [
+              '    implementation("androidx.documentfile:documentfile:1.0.1")',
+              '    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")',
+          ]
+          for dependency in dependencies:
+              artifact = dependency.split('"')[1]
+              if artifact not in s:
+                  if dep_marker in s:
+                      s = s.replace(dep_marker, dep_marker + '\n' + dependency, 1)
+                  else:
+                      s += '\n\ndependencies {\n' + dependency + '\n}\n'
           marker = '    defaultConfig {'
           features = "\n".join([
               '    buildFeatures {',
