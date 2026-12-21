@@ -88,6 +88,7 @@ class MainActivity : FlutterActivity() {
                             mapOf(
                                 "points" to route.coordinates.map { listOf(it.first, it.second) },
                                 "distanceMeters" to route.distanceMeters.toDouble(),
+                                "endSnapDistanceMeters" to route.endSnapDistanceMeters,
                                 "durationSeconds" to route.durationSeconds.toDouble(),
                                 "steps" to buildRouteSteps(route.coordinates)
                             )
