@@ -881,10 +881,12 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   }
 
   Future<void> _confirmDestinationPicking() async {
-    // Let the final map gesture callback arrive before reading its center.
-    await Future<void>.delayed(const Duration(milliseconds: 250));
+    final controller = _mapController;
+    if (controller == null) return;
+    await controller.waitUntilMapIsIdleAfterMovement();
     if (!mounted || !_isPickingDestination) return;
-    final point = _pendingDestinationPoint;
+    final camera = await controller.queryCameraPosition();
+    final point = camera?.target ?? _pendingDestinationPoint;
     if (point == null) {
       _showMessage('Не удалось определить новую точку. Передвиньте карту ещё раз.');
       return;
@@ -1861,22 +1863,13 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
               child: IgnorePointer(
                 child: Center(
                   child: Padding(
-                    padding: const EdgeInsets.only(bottom: 34),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: const Color(0xEE11151B),
-                            shape: BoxShape.circle,
-                            border: Border.all(color: const Color(0xFFF2C94C), width: 2),
-                            boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 10)],
-                          ),
-                          child: const Icon(Icons.person_pin_circle, color: Color(0xFFF2C94C), size: 34),
-                        ),
-                        Container(width: 3, height: 13, color: const Color(0xFFF2C94C)),
-                      ],
+                    // Keep the tip of the single pin exactly on the map center.
+                    padding: const EdgeInsets.only(bottom: 26),
+                    child: Icon(
+                      Icons.location_on,
+                      color: const Color(0xFFF2C94C),
+                      size: 52,
+                      shadows: const [Shadow(color: Colors.black54, blurRadius: 8)],
                     ),
                   ),
                 ),
