@@ -945,6 +945,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _navigationInstruction = '';
       _navigationStepIndex = 0;
       _routeProgressIndex = 0;
+      _isBuildingRoute = false;
+      _isRerouting = false;
       _isResolvingPoint = address == null;
     });
     await _mapController?.animateCamera(
