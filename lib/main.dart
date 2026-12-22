@@ -246,6 +246,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   bool _isBuildingRoute = false;
   bool _isNavigating = false;
   bool _isRerouting = false;
+  int _routeRequestId = 0;
   List<LatLng> _routePoints = [];
   LatLng? _destinationRoadPoint;
   bool _isPickingDestination = false;
@@ -930,6 +931,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   Future<void> _showSelectedPoint(LatLng point, {String? address}) async {
     if (!mounted) return;
+    _routeRequestId++;
     await _clearRouteLine();
     setState(() {
       _selectedPoint = point;
@@ -1015,7 +1017,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     }
   }
 
-  Future<void> _drawRouteLine() async {
+  Future<void> _drawRouteLine({int? requestId}) async {
     final controller = _mapController;
     if (controller == null || !_mapLoaded || _routePoints.length < 2) return;
 
@@ -1145,6 +1147,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       }
     }
 
+    if (requestId != null && (requestId != _routeRequestId || _selectedPoint == null)) return;
     await controller.setGeoJsonSource(sourceId, {
       'type': 'FeatureCollection',
       'features': features,
@@ -1154,7 +1157,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   Future<void> _buildRoute({bool reroute = false}) async {
     final destination = _selectedPoint;
     if (destination == null || _isBuildingRoute) return;
+    final requestId = ++_routeRequestId;
     if (_currentPosition == null) await _initializeLocation();
+    if (!mounted || requestId != _routeRequestId || _selectedPoint == null) return;
     final origin = _currentPosition;
     if (origin == null) {
       if (!reroute) _showMessage('Для построения маршрута включите GPS.');
@@ -1172,6 +1177,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     try {
       if (!_isGraphReady) {
         final status = await _routerChannel.invokeMapMethod<String, dynamic>('initRouter');
+        if (!mounted || requestId != _routeRequestId || _selectedPoint == null) return;
         _isGraphReady = status?['ready'] == true;
       }
       if (!_isGraphReady) {
@@ -1184,6 +1190,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         'startBearing': origin.heading.isFinite && origin.speed >= 0.8 ? origin.heading : null,
         'startSpeedKmh': (origin.speed * 3.6).clamp(0.0, 250.0),
       });
+      if (!mounted || requestId != _routeRequestId || _selectedPoint == null) return;
       if (result == null) throw Exception('Локальный маршрутизатор не вернул маршрут');
       final rawPoints = result['points'] as List<dynamic>? ?? [];
       final points = rawPoints.map((value) {
@@ -1203,8 +1210,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _navigationSteps = steps;
       _navigationStepIndex = steps.length > 1 ? 1 : 0;
       _routeProgressIndex = 0;
-      await _drawRouteLine();
-      if (!mounted) return;
+      await _drawRouteLine(requestId: requestId);
+      if (!mounted || requestId != _routeRequestId || _selectedPoint == null) return;
       setState(() {
         _routeDistanceKm = (result['distanceMeters'] as num).toDouble() / 1000;
         _routeDurationMinutes = (result['durationSeconds'] as num).toDouble() / 60;
@@ -1213,7 +1220,18 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         if (reroute) _isNavigating = true;
       });
     } catch (error) {
-      if (mounted && !reroute) {
+      if (mounted && requestId == _routeRequestId && _selectedPoint != null) {
+        await _clearRouteLine();
+        if (requestId != _routeRequestId || _selectedPoint == null) return;
+        setState(() {
+          _routePoints = [];
+          _navigationSteps = [];
+          _routeDistanceKm = null;
+          _routeDurationMinutes = null;
+          _isNavigating = false;
+        });
+      }
+      if (mounted && requestId == _routeRequestId && !reroute) {
         if (error is PlatformException && error.code == 'GRAPH_NOT_READY') {
           setState(() => _isGraphReady = false);
           _showMessage('Нажмите «Загрузить граф (.bri)» внизу справа');
@@ -1222,7 +1240,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         }
       }
     } finally {
-      if (mounted) setState(() { _isBuildingRoute = false; _isRerouting = false; });
+      if (mounted && requestId == _routeRequestId) {
+        setState(() { _isBuildingRoute = false; _isRerouting = false; });
+      }
     }
   }
 
@@ -1305,6 +1325,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   }
 
   Future<void> _closeSelectedPoint() async {
+    _routeRequestId++;
     await _clearRouteLine();
     if (mounted) {
       setState(() {
