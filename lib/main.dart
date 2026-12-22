@@ -230,6 +230,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   bool _isNight = false;
   String? _dayStyleString;
   final TextEditingController _searchController = TextEditingController();
+  Timer? _addressSearchDebounce;
   List<Map<String, dynamic>> _addressResults = [];
   bool _isSearchingAddress = false;
   Position? _currentPosition;
@@ -596,10 +597,30 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     );
   }
 
-  Future<void> _searchAddress() async {
+  void _scheduleAddressAutocomplete(String value) {
+    _addressSearchDebounce?.cancel();
+    final query = value.trim();
+    if (query.length < 3) {
+      setState(() {
+        _addressResults = [];
+        _isSearchingAddress = false;
+      });
+      return;
+    }
+    _addressSearchDebounce = Timer(const Duration(milliseconds: 500), () {
+      if (!mounted || _searchController.text.trim() != query) return;
+      if (_isSearchingAddress) {
+        _scheduleAddressAutocomplete(query);
+        return;
+      }
+      _searchAddress(keepFocus: true);
+    });
+  }
+
+  Future<void> _searchAddress({bool keepFocus = false}) async {
     final query = _searchController.text.trim();
     if (query.length < 3 || _isSearchingAddress) return;
-    FocusManager.instance.primaryFocus?.unfocus();
+    if (!keepFocus) FocusManager.instance.primaryFocus?.unfocus();
     await _loadSharedEdits();
     final localResults = _localAddressResults(query);
     final photonQuery = _normalizeMicrodistrictQuery(query);
@@ -725,7 +746,13 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       }
     } finally {
       client.close(force: true);
-      if (mounted) setState(() => _isSearchingAddress = false);
+      if (mounted) {
+        setState(() => _isSearchingAddress = false);
+        final latestQuery = _searchController.text.trim();
+        if (latestQuery.length >= 3 && latestQuery != query) {
+          _scheduleAddressAutocomplete(latestQuery);
+        }
+      }
     }
   }
 
@@ -1522,6 +1549,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   void _toggleTheme() { if (!_hasLocalMap || _dayStyleString == null) { _showMessage('Сначала подключите карту BAKE MAPS.'); return; } if (_isNight) { setState(() { _isNight=false; _styleString=_dayStyleString!; _mapLoaded=false; }); return; } final style=jsonDecode(_styleString) as Map<String,dynamic>; for (final item in style['layers'] as List<dynamic>) { final layer=item as Map<String,dynamic>; final p=layer['paint']; if (p is! Map<String,dynamic>) continue; final id=layer['id']; if (id=='background') p['background-color']='#171B20'; if (id=='landcover'||id=='landuse') p['fill-color']='#293036'; if (id=='water') p['fill-color']='#172E3A'; if (id=='building') p['fill-color']='#343A40'; if (id=='roads-casing') p['line-color']='#343A40'; if (id=='roads') p['line-color']=['match',['get','class'],'motorway','#D69A45','trunk','#D19A50','primary','#C98D43','secondary','#B98142','tertiary','#A87943','minor','#8D765A','service','#77736B','#77736B']; if (id=='water-labels'||id=='road-labels'||id=='place-labels'||id=='house-numbers') { p['text-color']='#F4F1E8'; p['text-halo-color']='#252B30'; } } setState(() { _isNight=true; _styleString=jsonEncode(style); _mapLoaded=false; }); }
 
   void _clearAddressSearch() {
+    _addressSearchDebounce?.cancel();
     _searchController.clear();
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
@@ -1628,6 +1656,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _positionSubscription?.cancel();
+    _addressSearchDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -1731,7 +1760,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
                       controller: _searchController,
                       textInputAction: TextInputAction.search,
                       onSubmitted: (_) => _searchAddress(),
-                      onChanged: (_) => setState(() {}),
+                      onChanged: (value) {
+                        setState(() {});
+                        _scheduleAddressAutocomplete(value);
+                      },
                       style: const TextStyle(color: Colors.white),
                       decoration: InputDecoration(
                         hintText: 'Адрес, микрорайон, дом',
