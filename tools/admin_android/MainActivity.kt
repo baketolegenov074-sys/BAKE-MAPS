@@ -40,24 +40,9 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(engine)
         MethodChannel(engine.dartExecutor.binaryMessenger, ROUTER_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
-                "initRouter" -> routerScope.launch {
-                    val ready = withContext(Dispatchers.IO) {
-                        val target = File(filesDir, "kazakhstan.bri")
-                        File(filesDir, "kazakhstan.bri.part").delete()
-                        try {
-                            compactRouter.close()
-                            if (!target.isFile || target.length() <= 0L) false
-                            else {
-                                compactRouter.openBundledFile(target)
-                                compactRouter.isReady()
-                            }
-                        } catch (_: Exception) {
-                            compactRouter.close()
-                            false
-                        }
-                    }
-                    result.success(mapOf("ready" to ready))
-                }
+                // Automatic graph discovery/loading is intentionally disabled.
+                // X1 is loaded only after the user presses the manual import button.
+                "initRouter" -> result.success(mapOf("ready" to false))
                 "pickAndImportGraph" -> {
                     if (pendingGraph != null) result.error("BUSY", "Выбор графа уже открыт", null)
                     else {
