@@ -930,7 +930,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   Future<void> _showSelectedPoint(LatLng point, {String? address}) async {
     if (!mounted) return;
-    await _mapController?.clearLines();
+    await _clearRouteLine();
     setState(() {
       _selectedPoint = point;
       _selectedAddress = address ?? 'Определяем адрес…';
@@ -1003,17 +1003,109 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     return instruction;
   }
 
+  Future<void> _clearRouteLine() async {
+    final controller = _mapController;
+    if (controller == null || !_mapLoaded) return;
+    final sourceIds = await controller.getSourceIds();
+    if (sourceIds.contains('bake-active-route-source')) {
+      await controller.setGeoJsonSource('bake-active-route-source', {
+        'type': 'FeatureCollection',
+        'features': <Map<String, dynamic>>[],
+      });
+    }
+  }
+
   Future<void> _drawRouteLine() async {
     final controller = _mapController;
     if (controller == null || !_mapLoaded || _routePoints.length < 2) return;
-    await controller.clearLines();
-    final lines = <LineOptions>[
-      LineOptions(geometry: _routePoints, lineColor: '#075B35', lineWidth: 16, lineOpacity: 0.98),
-      LineOptions(geometry: _routePoints, lineColor: '#28C76F', lineWidth: 11, lineOpacity: 1),
+
+    const sourceId = 'bake-active-route-source';
+    final sourceIds = await controller.getSourceIds();
+    if (!sourceIds.contains(sourceId)) {
+      await controller.addGeoJsonSource(sourceId, {
+        'type': 'FeatureCollection',
+        'features': <Map<String, dynamic>>[],
+      });
+    }
+
+    final layerIds = await controller.getLayerIds();
+    final belowLabels = layerIds.contains('road-labels') ? 'road-labels' : null;
+    if (!layerIds.contains('bake-active-route-casing')) {
+      await controller.addLineLayer(
+        sourceId,
+        'bake-active-route-casing',
+        const LineLayerProperties(
+          lineColor: '#075B35',
+          lineWidth: 16,
+          lineOpacity: 0.98,
+          lineCap: 'round',
+          lineJoin: 'round',
+        ),
+        belowLayerId: belowLabels,
+        filter: ['==', ['get', 'kind'], 'route'],
+      );
+    }
+    if (!layerIds.contains('bake-active-route-access-casing')) {
+      await controller.addLineLayer(
+        sourceId,
+        'bake-active-route-access-casing',
+        const LineLayerProperties(
+          lineColor: '#075B35',
+          lineWidth: 8,
+          lineOpacity: 1,
+          lineCap: 'round',
+          lineJoin: 'round',
+        ),
+        belowLayerId: belowLabels,
+        filter: ['==', ['get', 'kind'], 'access'],
+      );
+    }
+    if (!layerIds.contains('bake-active-route-core')) {
+      await controller.addLineLayer(
+        sourceId,
+        'bake-active-route-core',
+        const LineLayerProperties(
+          lineColor: '#28C76F',
+          lineWidth: 11,
+          lineOpacity: 1,
+          lineCap: 'round',
+          lineJoin: 'round',
+        ),
+        belowLayerId: belowLabels,
+        filter: ['==', ['get', 'kind'], 'route'],
+      );
+    }
+    if (!layerIds.contains('bake-active-route-access-core')) {
+      await controller.addLineLayer(
+        sourceId,
+        'bake-active-route-access-core',
+        const LineLayerProperties(
+          lineColor: '#F2C94C',
+          lineWidth: 4,
+          lineOpacity: 1,
+          lineCap: 'round',
+          lineJoin: 'round',
+        ),
+        belowLayerId: belowLabels,
+        filter: ['==', ['get', 'kind'], 'access'],
+      );
+    }
+
+    final features = <Map<String, dynamic>>[
+      {
+        'type': 'Feature',
+        'properties': {'kind': 'route'},
+        'geometry': {
+          'type': 'LineString',
+          'coordinates': _routePoints.map((point) => [
+            point.longitude,
+            point.latitude,
+          ]).toList(),
+        },
+      },
     ];
 
-    // The road route ends at the graph's projected road point. Draw a
-    // separate short dashed access strip from that road point to destination.
+    // Keep the existing short dashed access strip and its exact coordinates.
     final roadPoint = _destinationRoadPoint;
     final destination = _selectedPoint;
     if (roadPoint != null && destination != null) {
@@ -1036,17 +1128,27 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
               roadPoint.longitude + (destination.longitude - roadPoint.longitude) * t,
             );
           }
-          final segment = [at(fromMeters), at(toMeters)];
-          lines.add(LineOptions(
-            geometry: segment, lineColor: '#075B35', lineWidth: 8, lineOpacity: 1,
-          ));
-          lines.add(LineOptions(
-            geometry: segment, lineColor: '#F2C94C', lineWidth: 4, lineOpacity: 1,
-          ));
+          final from = at(fromMeters);
+          final to = at(toMeters);
+          features.add({
+            'type': 'Feature',
+            'properties': {'kind': 'access'},
+            'geometry': {
+              'type': 'LineString',
+              'coordinates': [
+                [from.longitude, from.latitude],
+                [to.longitude, to.latitude],
+              ],
+            },
+          });
         }
       }
     }
-    await controller.addLines(lines);
+
+    await controller.setGeoJsonSource(sourceId, {
+      'type': 'FeatureCollection',
+      'features': features,
+    });
   }
 
   Future<void> _buildRoute({bool reroute = false}) async {
@@ -1203,7 +1305,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   }
 
   Future<void> _closeSelectedPoint() async {
-    await _mapController?.clearLines();
+    await _clearRouteLine();
     if (mounted) {
       setState(() {
         _selectedPoint = null;
