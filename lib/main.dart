@@ -1243,6 +1243,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final longitude = (coordinates[0] as num).toDouble();
     final latitude = (coordinates[1] as num).toDouble();
     if (!mounted) return;
+    _addressSearchDebounce?.cancel();
+    FocusManager.instance.primaryFocus?.unfocus();
+    SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
     setState(() {
       _searchController.text = _addressLabel(feature);
       _addressResults = [];
