@@ -881,12 +881,19 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   }
 
   Future<void> _confirmDestinationPicking() async {
+    // Let the final map gesture callback arrive before reading its center.
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    if (!mounted || !_isPickingDestination) return;
     final point = _pendingDestinationPoint;
-    if (point == null) return;
+    if (point == null) {
+      _showMessage('Не удалось определить новую точку. Передвиньте карту ещё раз.');
+      return;
+    }
     final rebuildRoute = _rebuildRouteAfterDestinationMove;
     setState(() {
       _isPickingDestination = false;
       _pendingDestinationPoint = null;
+      _rebuildRouteAfterDestinationMove = false;
     });
     await _showSelectedPoint(point);
     if (rebuildRoute && mounted) await _buildRoute();
