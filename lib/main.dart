@@ -11,6 +11,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:path_provider/path_provider.dart';
+import 'services/bake_offline_geocoder.dart';
 
 
 List<Map<String, dynamic>> _featuresForMap(List<Map<String, dynamic>> saved) {
@@ -139,20 +140,16 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   static const MethodChannel _sharedChannel = MethodChannel('com.bakemaps.admin/pmtiles');
   static const MethodChannel _routerChannel = MethodChannel('com.bakemaps.bake_maps/router');
   List<Map<String, dynamic>> _sharedFeatures = [];
+  List<Map<String, dynamic>> _bundledGeocoderFeatures = [];
   bool _hasSharedEditsFolder = false;
+  bool _isImportingAddressDb = false;
 
   static const double _school88Longitude = 69.580555;
   static const double _school88Latitude = 42.389204;
 
   // Do not use manually guessed neighborhood coordinates. Address search
   // must resolve neighborhood names through the geocoders and OSM data.
-  String _normalizeLocalQuery(String value) => value
-      .toLowerCase()
-      .replaceAll('ё', 'е')
-      .replaceAll('№', ' ')
-      .replaceAll(RegExp(r'[^а-яa-z0-9/]+'), ' ')
-      .trim()
-      .replaceAll(RegExp(r'\s+'), ' ');
+  String _normalizeLocalQuery(String value) => BakeOfflineGeocoder.normalize(value);
 
   String _normalizeMicrodistrictQuery(String value) {
     final normalized = _normalizeLocalQuery(value);
@@ -188,16 +185,18 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final terms = _normalizeLocalQuery(query).split(' ').where((v) => v.isNotEmpty).toList();
     if (terms.isEmpty) return [];
     final results = <Map<String, dynamic>>[];
-    for (final feature in _sharedFeatures) {
+    final candidates = <Map<String, dynamic>>[..._sharedFeatures, ..._bundledGeocoderFeatures];
+    for (final feature in candidates) {
       final properties = feature['properties'];
       if (properties is! Map) continue;
       final point = _searchPointForGeometry(feature['geometry']);
       if (point == null) continue;
       final aliases = properties['aliases'] is List ? properties['aliases'] as List : const [];
       final searchable = _normalizeLocalQuery([
-        properties['name'], properties['number'], properties['street'],
-        properties['district'], properties['city'], properties['kind_label'],
-        properties['note'], ...aliases,
+        properties['name'], properties['name:ru'], properties['name:kk'],
+        properties['number'], properties['street'], properties['district'],
+        properties['city'], properties['kind_label'], properties['note'],
+        properties['class'], ...aliases,
       ].where((v) => v != null).join(' '));
       if (!terms.every(searchable.contains)) continue;
       final localProperties = Map<String, dynamic>.from(properties);
@@ -205,16 +204,24 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         'type': 'Feature',
         'properties': {
           ...localProperties,
-          'name': localProperties['name'] ?? localProperties['street'] ?? localProperties['kind_label'] ?? 'Объект BAKE',
+          'name': localProperties['name'] ?? localProperties['name:ru'] ?? localProperties['street'] ?? localProperties['kind_label'] ?? 'Объект BAKE',
           'street': localProperties['street'] ?? (localProperties['kind'] == 'house_number' ? localProperties['name'] : null),
-          'housenumber': localProperties['number'],
+          'housenumber': localProperties['number'] ?? localProperties['housenumber'] ?? localProperties['house_number'],
           'local': true,
-          'source': 'BAKE ADMIN',
+          'source': localProperties['source'] ?? 'BAKE ADMIN',
+          'local_priority': localProperties['source'] == 'BAKE ADMIN' ? 2 : 1,
         },
         'geometry': {'type': 'Point', 'coordinates': point},
       });
     }
-    results.sort((a, b) => _distanceToFeature(a).compareTo(_distanceToFeature(b)));
+    results.sort((a, b) {
+      final ap = a['properties'] as Map<String, dynamic>;
+      final bp = b['properties'] as Map<String, dynamic>;
+      final priority = ((bp['local_priority'] as num?)?.toInt() ?? 0)
+          .compareTo((ap['local_priority'] as num?)?.toInt() ?? 0);
+      if (priority != 0) return priority;
+      return _distanceToFeature(a).compareTo(_distanceToFeature(b));
+    });
     return results;
   }
 
@@ -620,16 +627,34 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final query = _searchController.text.trim();
     if (query.length < 3 || _isSearchingAddress) return;
     if (!keepFocus) FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _isSearchingAddress = true);
     await _loadSharedEdits();
-    final localResults = _localAddressResults(query);
+    final manualAndGeoJsonResults = _localAddressResults(query);
+    List<Map<String, dynamic>> offlineResults = [];
+    try {
+      offlineResults = await BakeOfflineGeocoder.instance.search(
+        query,
+        userLat: _currentPosition?.latitude,
+        userLon: _currentPosition?.longitude,
+        limit: 40,
+      );
+    } catch (_) {}
+    final localResults = <Map<String, dynamic>>[
+      ...manualAndGeoJsonResults,
+      ...offlineResults,
+    ];
+    if (localResults.isNotEmpty) {
+      if (mounted) setState(() {
+        _addressResults = localResults;
+        _isSearchingAddress = false;
+      });
+      return;
+    }
     final photonQuery = _normalizeMicrodistrictQuery(query);
-    setState(() {
-      _isSearchingAddress = true;
-      _addressResults = localResults;
-    });
+    setState(() => _addressResults = []);
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
     try {
-      var merged = <Map<String, dynamic>>[...localResults];
+      var merged = <Map<String, dynamic>>[];
       var photonResultsWereEmpty = true;
       try {
         final uri = Uri.https('photon.komoot.io', '/api/', {
@@ -757,6 +782,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   String _addressLabel(Map<String, dynamic> feature) {
     final p = feature['properties'] as Map<String, dynamic>? ?? {};
+    final displayTitle = (p['display_title'] ?? '').toString().trim();
+    if (displayTitle.isNotEmpty) return displayTitle;
     final parts = [
       p['name'],
       p['housenumber'],
@@ -773,6 +800,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   Future<void> _handleMapTap(LatLng coordinates) async => _showSelectedPoint(coordinates);
 
   String _tappedStreetLabel(Map<String, dynamic> properties) {
+    final displayTitle = (properties['display_title'] ?? '').toString().trim();
+    if (displayTitle.isNotEmpty) return displayTitle;
     final address = properties['address'] is Map
         ? properties['address'] as Map<String, dynamic>
         : properties;
@@ -786,7 +815,66 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         .join(', ');
   }
 
+  Map<String, dynamic>? _localAddressAtPoint(LatLng point, {required bool exactOnly}) {
+    Map<String, dynamic>? nearest;
+    var nearestDistance = exactOnly ? 60.0 : 250.0;
+    final candidates = <Map<String, dynamic>>[..._sharedFeatures, ..._bundledGeocoderFeatures];
+    for (final feature in candidates) {
+      final properties = feature['properties'];
+      if (properties is! Map) continue;
+      final kind = (properties['kind'] ?? properties['class'] ?? '').toString().toLowerCase();
+      final hasNumber = [
+        properties['number'], properties['housenumber'], properties['house_number'],
+      ].any((value) => value != null && value.toString().trim().isNotEmpty);
+      final isPoi = const {'poi', 'school', 'hospital', 'clinic', 'mosque', 'market', 'mall'}
+          .contains(kind) || properties['amenity'] != null || properties['shop'] != null;
+      final isExact = hasNumber || kind == 'house_number' || kind == 'house' || isPoi;
+      final isFallback = const {'street', 'road', 'suburb', 'neighbourhood', 'neighborhood', 'quarter'}
+          .contains(kind) || properties['highway'] != null;
+      if (exactOnly ? !isExact : (!isFallback || isExact)) continue;
+      final coordinates = _searchPointForGeometry(feature['geometry']);
+      if (coordinates == null) continue;
+      final distance = Geolocator.distanceBetween(
+        point.latitude, point.longitude, coordinates[1], coordinates[0],
+      );
+      if (distance > nearestDistance) continue;
+      final localProperties = Map<String, dynamic>.from(properties);
+      localProperties['name'] ??= localProperties['name:ru'] ?? localProperties['name:kk'];
+      localProperties['housenumber'] ??= localProperties['number'] ?? localProperties['house_number'];
+      localProperties['local'] = true;
+      localProperties['source'] ??= 'BAKE ADMIN / GeoJSON';
+      nearestDistance = distance;
+      nearest = {
+        'type': 'Feature',
+        'properties': localProperties,
+        'geometry': {'type': 'Point', 'coordinates': coordinates},
+      };
+    }
+    return nearest;
+  }
+
   Future<String?> _resolveTappedStreet(LatLng point) async {
+    final localExact = _localAddressAtPoint(point, exactOnly: true);
+    if (localExact != null) {
+      return _tappedStreetLabel(localExact['properties'] as Map<String, dynamic>);
+    }
+    Map<String, dynamic>? offline;
+    try {
+      offline = await BakeOfflineGeocoder.instance.reverseGeocode(point.latitude, point.longitude);
+    } catch (_) {}
+    if (offline != null) {
+      final kind = ((offline['properties'] as Map<String, dynamic>)['kind'] ?? '').toString();
+      if (kind == 'house' || kind == 'poi') {
+        return _tappedStreetLabel(offline['properties'] as Map<String, dynamic>);
+      }
+    }
+    final localFallback = _localAddressAtPoint(point, exactOnly: false);
+    if (localFallback != null) {
+      return _tappedStreetLabel(localFallback['properties'] as Map<String, dynamic>);
+    }
+    if (offline != null) {
+      return _tappedStreetLabel(offline['properties'] as Map<String, dynamic>);
+    }
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     final lat = point.latitude.toString();
     final lon = point.longitude.toString();
@@ -1507,6 +1595,22 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     }
   }
 
+  Future<void> _loadGeocoderGeoJson() async {
+    try {
+      final raw = await rootBundle.loadString('data/import/osm-neighborhood-labels.geojson');
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      _bundledGeocoderFeatures = (data['features'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map((feature) {
+            final properties = Map<String, dynamic>.from(feature['properties'] as Map? ?? {});
+            properties['source'] = 'OSM GeoJSON';
+            return <String, dynamic>{...feature, 'properties': properties};
+          }).toList();
+    } catch (_) {
+      _bundledGeocoderFeatures = [];
+    }
+  }
+
   Future<void> _loadSharedEdits() async {
     try {
       _hasSharedEditsFolder = await _sharedChannel.invokeMethod<bool>('hasSharedFolder') ?? false;
@@ -1624,6 +1728,29 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _hasLocalMap = true;
       _mapLoaded = false;
     });
+  }
+
+  Future<void> _importAddressDatabase() async {
+    if (_isImportingAddressDb) return;
+    final selected = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['db', 'sqlite'],
+    );
+    if (selected == null || selected.files.isEmpty) return;
+    final path = selected.files.first.path;
+    if (path == null) {
+      _showMessage('Не удалось открыть выбранную базу.');
+      return;
+    }
+    setState(() => _isImportingAddressDb = true);
+    try {
+      final count = await BakeOfflineGeocoder.instance.installDatabaseFromFile(File(path));
+      if (mounted) _showMessage('База адресов подключена: ' + count.toString() + ' объектов.');
+    } catch (error) {
+      if (mounted) _showMessage('Не удалось подключить базу адресов: ' + error.toString());
+    } finally {
+      if (mounted) setState(() => _isImportingAddressDb = false);
+    }
   }
 
   Future<void> _importMap() async {
@@ -1748,6 +1875,16 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
               },
             )),
             Card(child: ListTile(
+              leading: const Icon(Icons.storage, color: Color(0xFFF2C94C)),
+              title: const Text('База адресов Bake Geocoder'),
+              subtitle: Text(_isImportingAddressDb ? 'Загрузка базы…' : BakeOfflineGeocoder.instance.isReady ? 'Офлайн-поиск подключён' : 'Подключить addresses.db'),
+              trailing: _isImportingAddressDb ? const CircularProgressIndicator() : const Icon(Icons.chevron_right),
+              onTap: _isImportingAddressDb ? null : () async {
+                Navigator.of(screenContext).pop();
+                await _importAddressDatabase();
+              },
+            )),
+            Card(child: ListTile(
               leading: const Icon(Icons.map, color: Color(0xFFF2C94C)),
               title: const Text('Карта Казахстана'),
               subtitle: Text(_hasLocalMap ? 'Карта подключена' : 'Подключить файл карты'),
@@ -1831,6 +1968,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _loadLocalMapIfPresent();
+    unawaited(_loadGeocoderGeoJson());
+    unawaited(BakeOfflineGeocoder.instance.initialize().catchError((_) {}));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initializeRouter();
       _initializeLocation();
