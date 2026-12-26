@@ -51,7 +51,7 @@ POI_TAGS = {
 def normalize(value: str) -> str:
     value = value.lower().translate(KAZAKH_FOLD).replace("ж/м", " жилой массив ")
     value = re.sub(r"[^0-9a-zа-я]+", " ", value)
-    words = [WORD_ALIASES.get(word, word) for word in value.split()]
+    words = [WORD_ALIASES.get(word, word) for word in value.split() if word not in {"дом", "д"}]
     return " ".join(words)
 
 def tag_name(tags) -> str:
@@ -112,7 +112,7 @@ def record_for(tags, lat: float, lon: float, osm_id: str,
     number = tags.get("addr:housenumber", "")
     place_name = tags.get("addr:place", "")
     district = (tags.get("addr:suburb", "") or tags.get("addr:neighbourhood", "")
-                or tags.get("addr:district", "") or tags.get("is_in:suburb", ""))
+                or tags.get("addr:district", "") or tags.get("is_in:suburb", "") or place_name)
     city = tags.get("addr:city", "") or tags.get("is_in:city", "") or tags.get("addr:town", "")
     if kind == "house":
         base = street or place_name or name
