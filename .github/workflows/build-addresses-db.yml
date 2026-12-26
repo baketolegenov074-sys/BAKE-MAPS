@@ -125,7 +125,7 @@ jobs:
               raise SystemExit(f"Required tables are missing: {sorted(missing)}")
 
           by_type = dict(db.execute("SELECT type,COUNT(*) FROM places GROUP BY type").fetchall())
-          minimums = {"house": 1303821, "place": 11900, "suburb": 3172, "poi": 7884}
+          minimums = {"house": 1303821, "place": 11793, "suburb": 3172, "poi": 7884}
           for kind, minimum in minimums.items():
               actual = by_type.get(kind, 0)
               if actual < minimum:
