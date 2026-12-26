@@ -157,7 +157,7 @@ def record_for(tags, lat: float, lon: float, osm_id: str,
     tokens = sorted(set(search_text.split()))
     priority = {"house": 100, "poi": 80, "street": 55, "suburb": 45, "place": 35}[kind]
     geometry_json = json.dumps([[p[1], p[0]] for p in line_geometry],
-                               ensure_ascii=False, separators=(",", ":")) if kind == "street" and line_geometry else None
+                               ensure_ascii=False, separators=(",", ":")) if kind in {"street", "suburb", "place"} and line_geometry else None
     return {
         "type": kind, "city": city, "district": district, "street": street,
         "housenumber": number, "name": name, "display_title": title,
@@ -226,6 +226,15 @@ class OSMHandler(osmium.SimpleHandler):
                 )
                 cells = {(record["lat_cell"], record["lon_cell"])}
                 if line_geometry and len(line_geometry) > 1:
+                    if record["type"] == "suburb":
+                        min_lat = math.floor(min(p[0] for p in line_geometry) / CELL_DEGREES)
+                        max_lat = math.floor(max(p[0] for p in line_geometry) / CELL_DEGREES)
+                        min_lon = math.floor(min(p[1] for p in line_geometry) / CELL_DEGREES)
+                        max_lon = math.floor(max(p[1] for p in line_geometry) / CELL_DEGREES)
+                        if (max_lat - min_lat + 1) * (max_lon - min_lon + 1) <= 4000:
+                            cells.update((lat_cell, lon_cell)
+                                         for lat_cell in range(min_lat, max_lat + 1)
+                                         for lon_cell in range(min_lon, max_lon + 1))
                     for start, end in zip(line_geometry, line_geometry[1:]):
                         mean_lat = (start[0] + end[0]) * 0.5
                         dx = (end[1] - start[1]) * 111320.0 * math.cos(math.radians(mean_lat))
@@ -270,7 +279,7 @@ class OSMHandler(osmium.SimpleHandler):
             center = polygon_centroid(points)
         if center:
             self.save(way.tags, center[0], center[1], f"way/{way.id}",
-                      points if kind == "street" else None)
+                      points if kind in {"street", "suburb", "place"} else None)
 
     def area(self, area):
         # Pyosmium emits assembled multipolygon areas (including relation buildings).
@@ -291,7 +300,7 @@ class OSMHandler(osmium.SimpleHandler):
             # Area IDs use a separate encoded ID space. Convert back to the
             # original OSM way/relation ID to deduplicate closed ways correctly.
             osm_id = f"way/{area.orig_id()}" if area.from_way() else f"relation/{area.orig_id()}"
-            self.save(tags, center[0], center[1], osm_id)
+            self.save(tags, center[0], center[1], osm_id, points if kind in {"suburb", "place"} else None)
 
 def create_fts(db: sqlite3.Connection) -> bool:
     try:
