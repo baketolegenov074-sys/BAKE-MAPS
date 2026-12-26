@@ -141,6 +141,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   static const MethodChannel _routerChannel = MethodChannel('com.bakemaps.bake_maps/router');
   List<Map<String, dynamic>> _sharedFeatures = [];
   List<Map<String, dynamic>> _bundledGeocoderFeatures = [];
+  bool _geocoderGeoJsonLoaded = false;
   bool _hasSharedEditsFolder = false;
   bool _isImportingAddressDb = false;
 
@@ -629,6 +630,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (!keepFocus) FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _isSearchingAddress = true);
     await _loadSharedEdits();
+    await _loadGeocoderGeoJson();
     final manualAndGeoJsonResults = _localAddressResults(query);
     List<Map<String, dynamic>> offlineResults = [];
     try {
@@ -856,6 +858,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   }
 
   Future<String?> _resolveTappedStreet(LatLng point) async {
+    await _loadSharedEdits();
+    await _loadGeocoderGeoJson();
     final localExact = _localAddressAtPoint(point, exactOnly: true);
     if (localExact != null) {
       return _tappedStreetLabel(localExact['properties'] as Map<String, dynamic>);
@@ -1598,6 +1602,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   }
 
   Future<void> _loadGeocoderGeoJson() async {
+    if (_geocoderGeoJsonLoaded) return;
     try {
       final raw = await rootBundle.loadString('data/import/osm-neighborhood-labels.geojson');
       final data = jsonDecode(raw) as Map<String, dynamic>;
@@ -1610,6 +1615,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           }).toList();
     } catch (_) {
       _bundledGeocoderFeatures = [];
+    } finally {
+      _geocoderGeoJsonLoaded = true;
     }
   }
 
