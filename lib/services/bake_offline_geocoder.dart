@@ -115,7 +115,7 @@ class BakeOfflineGeocoder {
     List<Map<String,Object?>> rows=[];
     try {
       final match=tokens.map((t)=>'"$t"*').join(' AND ');
-      rows=db.select('SELECT p.* FROM places_fts JOIN places p ON p.id=places_fts.rowid WHERE places_fts MATCH ? LIMIT ?',
+      rows=db.select('SELECT p.* FROM places_fts JOIN places p ON p.id=places_fts.rowid WHERE places_fts MATCH ? ORDER BY p.priority DESC LIMIT ?',
         [match,limit*3]).map((row)=>Map<String,Object?>.from(row)).toList();
     } catch (_) {
       // The B-tree token table remains available if the FTS module is absent.
@@ -125,7 +125,7 @@ class BakeOfflineGeocoder {
         args..add(token)..add(token+'\uffff');
       }
       args.add(limit*3);
-      rows=db.select('SELECT p.* FROM places p WHERE '+conditions.join(' AND ')+' LIMIT ?',args)
+      rows=db.select('SELECT p.* FROM places p WHERE '+conditions.join(' AND ')+' ORDER BY p.priority DESC LIMIT ?',args)
         .map((row)=>Map<String,Object?>.from(row)).toList();
     }
     final result=rows.map(_feature).toList();
@@ -138,7 +138,18 @@ class BakeOfflineGeocoder {
       if(pri!=0)return pri;
       return _distance(a,userLat,userLon).compareTo(_distance(b,userLat,userLon));
     });
-    return result.take(limit).toList();
+    final seen = <String>{};
+    final unique = <Map<String,dynamic>>[];
+    for (final feature in result) {
+      final properties = feature['properties'] as Map<String,dynamic>;
+      final key = [
+        properties['kind'], properties['display_title'], properties['city'],
+        properties['district'], properties['housenumber'],
+      ].join('|').toLowerCase();
+      if (seen.add(key)) unique.add(feature);
+      if (unique.length >= limit) break;
+    }
+    return unique;
   }
 
   Future<Map<String,dynamic>?> reverseGeocode(double lat,double lon) async {
