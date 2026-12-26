@@ -843,7 +843,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       final hasNumber = [
         properties['number'], properties['housenumber'], properties['house_number'],
       ].any((value) => value != null && value.toString().trim().isNotEmpty);
-      final isPoi = const {'poi', 'school', 'hospital', 'clinic', 'mosque', 'market', 'mall'}
+      final isPoi = const {'poi', 'school', 'hospital', 'clinic', 'mosque', 'market', 'mall', 'shop', 'government', 'council'}
           .contains(kind) || properties['amenity'] != null || properties['shop'] != null;
       final isExact = hasNumber || kind == 'house_number' || kind == 'house' || isPoi;
       final isFallback = const {'street', 'road', 'suburb', 'neighbourhood', 'neighborhood', 'quarter'}
