@@ -137,7 +137,8 @@ class BakeOfflineGeocoder {
     await source.openRead().pipe(part.openWrite());
 
     try {
-      final count = await Isolate.run(() => _validateDatabaseFile(part.path));
+      final validationPath = part.path;
+      final count = await Isolate.run(() => _validateDatabaseFile(validationPath));
       await close();
       if (await backup.exists()) await backup.delete();
       if (await target.exists()) await target.rename(backup.path);
