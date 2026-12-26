@@ -45,7 +45,8 @@ class PmtilesSafRangeServer private constructor(
         check(serverSocket == null) { "Server already started" }
 
         val pfd = if (localFile == null) {
-            resolver?.openFileDescriptor(documentUri, "r")
+            val uri = documentUri ?: throw IOException("Selected SAF document URI is missing")
+            resolver?.openFileDescriptor(uri, "r")
                 ?: throw IOException("SAF provider did not open the selected file")
         } else null
         try {
