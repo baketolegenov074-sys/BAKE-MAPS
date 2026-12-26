@@ -310,13 +310,24 @@ class BakeOfflineGeocoder {
         return best;
       }
     } catch (_) {}
-    return Geolocator.distanceBetween(lat,lon,(row['lat'] as num).toDouble(),(row['lon'] as num).toDouble());
+    return _distanceBetween(lat, lon, (row['lat'] as num).toDouble(), (row['lon'] as num).toDouble());
+  }
+
+  double _distanceBetween(double lat1, double lon1, double lat2, double lon2) {
+    const radius = 6371000.0;
+    final p1 = lat1 * math.pi / 180;
+    final p2 = lat2 * math.pi / 180;
+    final dp = (lat2 - lat1) * math.pi / 180;
+    final dl = (lon2 - lon1) * math.pi / 180;
+    final a = math.pow(math.sin(dp / 2), 2) +
+        math.cos(p1) * math.cos(p2) * math.pow(math.sin(dl / 2), 2);
+    return 2 * radius * math.asin(math.sqrt(a.clamp(0.0, 1.0)));
   }
 
   double _distance(Map<String,dynamic> f,double? lat,double? lon) {
     if(lat==null||lon==null)return double.infinity;
     final c=(f['geometry'] as Map)['coordinates'] as List;
-    return Geolocator.distanceBetween(lat,lon,(c[1] as num).toDouble(),(c[0] as num).toDouble());
+    return _distanceBetween(lat, lon, (c[1] as num).toDouble(), (c[0] as num).toDouble());
   }
   Future<void> close() async {
     final worker = _workerPort;
