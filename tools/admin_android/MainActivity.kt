@@ -192,6 +192,46 @@ class MainActivity : FlutterActivity() {
                     }
                     startActivityForResult(intent, REQUEST_SHARED_FOLDER)
                 }
+                "copySharedAddressDbToCache" -> {
+                    try {
+                        val input = if (packageName.endsWith(".admin")) {
+                            val file = sharedRoot()?.findFile("addresses.db")
+                            if (file != null && file.isFile) contentResolver.openInputStream(file.uri) else null
+                        } else {
+                            contentResolver.openInputStream(
+                                Uri.parse("content://com.bakemaps.bake_maps.admin.shared-edits/addresses.db")
+                            )
+                        }
+                        if (input == null) {
+                            result.success(null)
+                        } else {
+                            val dir = File(cacheDir, "BAKE_MAPS").apply { mkdirs() }
+                            val target = File(dir, "addresses.db")
+                            val part = File(dir, "addresses.db.part")
+                            if (part.exists()) part.delete()
+                            input.use { source ->
+                                part.outputStream().buffered().use { output ->
+                                    source.copyTo(output, 1024 * 1024)
+                                }
+                            }
+                            if (part.length() < 100L) {
+                                part.delete()
+                                throw IllegalStateException("Файл addresses.db пустой или недоступен")
+                            }
+                            if (target.exists() && !target.delete()) {
+                                part.delete()
+                                throw IllegalStateException("Не удалось обновить временную копию addresses.db")
+                            }
+                            if (!part.renameTo(target)) {
+                                part.delete()
+                                throw IllegalStateException("Не удалось сохранить временную копию addresses.db")
+                            }
+                            result.success(target.absolutePath)
+                        }
+                    } catch (e: Exception) {
+                        result.error("SHARED_ADDRESS_DB_FAILED", e.message, null)
+                    }
+                }
                 "readSharedEdits" -> {
                     try {
                         val json = if (packageName.endsWith(".admin")) {
