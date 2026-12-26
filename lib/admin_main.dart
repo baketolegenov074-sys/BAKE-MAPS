@@ -9,6 +9,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
+import 'services/bake_offline_geocoder.dart';
 
 void main(){WidgetsFlutterBinding.ensureInitialized();runApp(const AdminApp());}
 class AdminApp extends StatelessWidget{const AdminApp({super.key});@override Widget build(BuildContext c)=>MaterialApp(title:'BAKE MAPS ADMIN',debugShowCheckedModeBanner:false,theme:ThemeData(brightness:Brightness.dark,colorScheme:ColorScheme.fromSeed(seedColor:const Color(0xfff2c94c),brightness:Brightness.dark),useMaterial3:true),home:const AdminScreen());}
@@ -113,7 +114,7 @@ Position? currentPosition;
 StreamSubscription<Position>? gpsSubscription;
 String? style,error;bool busy=false,loaded=false,sharedReady=false,precisionMode=false;static const mapName='kazakhstan.pmtiles';final features=<Map<String,dynamic>>[];final vertices=<LatLng>[];Kind? drawing;
 Future<File> changesFile()async{final d=await getApplicationDocumentsDirectory();final f=Directory(d.path+'/BAKE_MAPS_ADMIN');await f.create(recursive:true);return File(f.path+'/changes.geojson');}
-@override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);readChanges();loadMap();}
+@override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);unawaited(BakeOfflineGeocoder.instance.initialize().catchError((_){ }));readChanges();loadMap();}
 @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed)readChanges();}
 @override void dispose(){gpsSubscription?.cancel();WidgetsBinding.instance.removeObserver(this);super.dispose();}
 Future<void> readChanges()async{try{sharedReady=await sharedChannel.invokeMethod<bool>('hasSharedFolder')??false;if(!sharedReady){features.clear();if(mounted)setState((){});return;}final raw=await sharedChannel.invokeMethod<String>('readSharedEdits');final j=raw==null?{'features':<dynamic> []}:jsonDecode(raw);if(j['features'] is List){features..clear()..addAll((j['features'] as List).whereType<Map>().map((e)=>Map<String,dynamic>.from(e)));}if(style!=null)await refresh();if(mounted)setState((){});}catch(e){sharedReady=false;if(mounted)setState(()=>error='Подключите общую папку: $e');}}
@@ -287,7 +288,7 @@ Future<void> edit(Kind k,List<LatLng> pts) async {
   });
   await persist();await refresh();
 }
-Future<void> chooseSharedFolder()async{try{final uri=await sharedChannel.invokeMethod<String>('selectSharedFolder');if(uri!=null){sharedReady=true;await readChanges();if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Общая папка подключена. Метки будут храниться отдельно от приложения.')));}}catch(e){if(mounted)setState(()=>error=e.toString());}}
+Future<void> chooseSharedFolder()async{try{final uri=await sharedChannel.invokeMethod<String>('selectSharedFolder');if(uri!=null){sharedReady=true;await BakeOfflineGeocoder.instance.close();await BakeOfflineGeocoder.instance.initialize();await readChanges();if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Общая папка подключена. Метки будут храниться отдельно от приложения.')));}}catch(e){if(mounted)setState(()=>error=e.toString());}}
 Future<void> persist()async{if(!sharedReady){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Не сохранено: сначала подключите общую папку.')));return;}final json=jsonEncode({'type':'FeatureCollection','features':features});try{await sharedChannel.invokeMethod('writeSharedEdits',{'json':json});if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Сохранено в общей папке BAKE MAPS')));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Ошибка сохранения: $e')));}}
 Future<void> undo()async{if(features.isEmpty)return;features.removeLast();await persist();await refresh();}
 Future<void> objects()async{await showModalBottomSheet(context:context,isScrollControlled:true,builder:(ctx)=>SafeArea(child:SizedBox(height:MediaQuery.of(ctx).size.height*.7,child:Column(children:[const Padding(padding:EdgeInsets.all(15),child:Text('Объекты BAKE',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold))),Expanded(child:ListView.builder(itemCount:features.length,itemBuilder:(c,i){final p=features[i]['properties'] as Map<String,dynamic>;final title=(p['number']??'').toString().isNotEmpty?'Дом '+p['number'].toString():(p['name']??p['kind_label']??'Объект').toString();return ListTile(title:Text(title),subtitle:Text((p['kind_label']??'').toString()),trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()async{Navigator.pop(ctx);features.removeAt(i);await persist();await refresh();}));}))]))));}
