@@ -376,15 +376,14 @@ def assign_missing_districts(db: sqlite3.Connection) -> int:
             new_search = (old_search + " " + district_aliases).strip()
             new_city = current_city or best_city
             new_title = f"мкр. {best_name}, {house_number}" if not street else None
+            new_subtitle = ", ".join(v for v in (best_name, new_city) if v)
             update.execute("""
               UPDATE places SET district=?,
                 city=CASE WHEN city IS NULL OR city='' THEN ? ELSE city END,
                 display_title=CASE WHEN street IS NULL OR street='' THEN ? ELSE display_title END,
-                subtitle=CASE WHEN subtitle IS NULL OR subtitle='' THEN ? ELSE subtitle END,
-                search_text=?
+                subtitle=?, search_text=?
               WHERE id=?
-            """, (best_name, best_city, new_title, ", ".join(v for v in (best_name, new_city) if v),
-                  new_search, house_id))
+            """, (best_name, best_city, new_title, new_subtitle, new_search, house_id))
             db.executemany(
                 "INSERT OR IGNORE INTO place_tokens(token,place_id) VALUES(?,?)",
                 ((token, house_id) for token in sorted(set(new_search.split())))
