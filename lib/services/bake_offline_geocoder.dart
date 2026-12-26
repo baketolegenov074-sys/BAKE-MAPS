@@ -180,6 +180,18 @@ class BakeOfflineGeocoder {
       final pts=(jsonDecode(raw) as List).whereType<List>().where((v)=>v.length>=2&&v[0] is num&&v[1] is num)
         .map((v)=>[(v[0] as num).toDouble(),(v[1] as num).toDouble()]).toList();
       if(pts.length>=2) {
+        if (row['type'] == 'suburb' || row['type'] == 'place') {
+          var inside = false;
+          for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+            final xi = pts[i][0], yi = pts[i][1];
+            final xj = pts[j][0], yj = pts[j][1];
+            if (((yi > lat) != (yj > lat)) &&
+                lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) {
+              inside = !inside;
+            }
+          }
+          if (inside) return 0;
+        }
         final sx=111320*math.cos(lat*math.pi/180); const sy=110540.0; var best=double.infinity;
         for(var i=0;i<pts.length-1;i++){
           final ax=(pts[i][0]-lon)*sx, ay=(pts[i][1]-lat)*sy, bx=(pts[i+1][0]-lon)*sx, by=(pts[i+1][1]-lat)*sy;
