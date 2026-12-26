@@ -148,6 +148,8 @@ def record_for(tags, lat: float, lon: float, osm_id: str,
         names = [title, street, place_name, number, "ул" if street else "", "мкр" if place_name or district else ""]
     elif kind == "street":
         names = [name, f"улица {name}", f"ул {name}", f"{name} көшесі"]
+    elif kind == "suburb":
+        names = [title, name, f"микрорайон {name}", f"мкр {name}", f"шағын ауданы {name}"]
     else:
         names = [title, name, street, number, place_name, district, city,
                  tags.get("name:ru", ""), tags.get("name:kk", ""),
@@ -450,6 +452,8 @@ def main():
         db.commit()
         count = db.execute("SELECT COUNT(*) FROM places").fetchone()[0]
         token_count = db.execute("SELECT COUNT(*) FROM place_tokens").fetchone()[0]
+        category_counts = dict(db.execute("SELECT type,COUNT(*) FROM places GROUP BY type").fetchall())
+        print("Category counts: " + ", ".join(f"{k}={v:,}" for k,v in sorted(category_counts.items())))
         db.close()
         if args.output.exists():
             backup = args.output.with_name(args.output.name + ".previous")
