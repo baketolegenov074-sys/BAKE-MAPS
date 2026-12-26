@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import java.io.BufferedInputStream
+import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
 import java.net.InetAddress
