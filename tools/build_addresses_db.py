@@ -364,11 +364,31 @@ def assign_missing_districts(db: sqlite3.Connection) -> int:
         # Polygon containment wins; for point-only neighbourhoods use a cautious
         # 900 m centroid limit to avoid assigning a distant district incorrectly.
         if best_name and best_distance <= 900:
+            current = db.execute(
+                "SELECT search_text,street,housenumber,city FROM places WHERE id=?",
+                (house_id,)
+            ).fetchone()
+            old_search, street, house_number, current_city = current
+            district_aliases = " ".join(normalize(value) for value in (
+                f"микрорайон {best_name}", f"мкр {best_name}",
+                f"жилой массив {best_name}", f"ж/м {best_name}",
+            ))
+            new_search = (old_search + " " + district_aliases).strip()
+            new_city = current_city or best_city
+            new_title = f"мкр. {best_name}, {house_number}" if not street else None
             update.execute("""
               UPDATE places SET district=?,
-                city=CASE WHEN city IS NULL OR city='' THEN ? ELSE city END
+                city=CASE WHEN city IS NULL OR city='' THEN ? ELSE city END,
+                display_title=CASE WHEN street IS NULL OR street='' THEN ? ELSE display_title END,
+                subtitle=CASE WHEN subtitle IS NULL OR subtitle='' THEN ? ELSE subtitle END,
+                search_text=?
               WHERE id=?
-            """, (best_name, best_city, house_id))
+            """, (best_name, best_city, new_title, ", ".join(v for v in (best_name, new_city) if v),
+                  new_search, house_id))
+            db.executemany(
+                "INSERT OR IGNORE INTO place_tokens(token,place_id) VALUES(?,?)",
+                ((token, house_id) for token in sorted(set(new_search.split())))
+            )
             changed += 1
             if changed % 5000 == 0:
                 db.commit()
