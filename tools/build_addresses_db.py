@@ -37,6 +37,11 @@ WORD_ALIASES = {
     "шағын": "микрорайон", "шағын ауданы": "микрорайон",
     "жм": "жилой массив", "жилмассив": "жилой массив",
 }
+ROAD_HIGHWAYS = {
+    "motorway", "trunk", "primary", "secondary", "tertiary", "unclassified",
+    "residential", "living_street", "service", "pedestrian", "track",
+    "road", "footway", "cycleway", "path", "steps", "bridleway",
+}
 POI_TAGS = {
     ("amenity", "school"): "Школа",
     ("amenity", "hospital"): "Больница",
@@ -98,7 +103,7 @@ def classify(tags) -> tuple[str, str]:
         or any(word in worship_name for word in ("мечеть", "мешіт", "mosque", "masjid"))
     ):
         return "poi", "Мечеть"
-    if tags.get("highway") and tag_name(tags):
+    if tags.get("highway") in ROAD_HIGHWAYS and tag_name(tags):
         return "street", ""
     return "", ""
 
