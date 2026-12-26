@@ -643,6 +643,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       ...manualAndGeoJsonResults,
       ...offlineResults,
     ];
+    if (!mounted) return;
     if (localResults.isNotEmpty) {
       if (mounted) setState(() {
         _addressResults = localResults;
@@ -843,6 +844,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       localProperties['housenumber'] ??= localProperties['number'] ?? localProperties['house_number'];
       localProperties['local'] = true;
       localProperties['source'] ??= 'BAKE ADMIN / GeoJSON';
+      if (_tappedStreetLabel(localProperties).isEmpty) continue;
       nearestDistance = distance;
       nearest = {
         'type': 'Feature',
