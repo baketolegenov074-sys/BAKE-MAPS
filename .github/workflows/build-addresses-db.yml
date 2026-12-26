@@ -133,6 +133,17 @@ jobs:
           if not by_type.get("street", 0):
               raise SystemExit("No grouped street records were generated.")
 
+          house_grid_errors = db.execute("""
+              SELECT COUNT(*) FROM (
+                SELECT p.id,COUNT(g.place_id) AS cells
+                FROM places p LEFT JOIN place_grid g ON g.place_id=p.id
+                WHERE p.type='house'
+                GROUP BY p.id HAVING cells != 1
+              )
+          """).fetchone()[0]
+          if house_grid_errors:
+              raise SystemExit(f"House grid validation failed: {house_grid_errors:,} houses do not have exactly one cell.")
+
           def fts_count(term):
               return db.execute("SELECT COUNT(*) FROM places_fts WHERE places_fts MATCH ?", (term,)).fetchone()[0]
 
@@ -163,6 +174,8 @@ jobs:
               "gzip_size_bytes": Path("addresses.db.gz").stat().st_size,
               "objects": sum(by_type.values()),
               "by_type": by_type,
+              "baseline_by_type": {"house": 1303821, "street": 95252, "suburb": 3172, "place": 11900, "poi": 7884},
+              "houses_exactly_one_grid_cell": True,
               "fts5": True,
               "search_nursat_results": nursat,
               "search_zhanyspaeva_results": zhany,
