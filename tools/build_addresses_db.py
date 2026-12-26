@@ -261,7 +261,11 @@ class OSMHandler(osmium.SimpleHandler):
                     points.append((node.location.lat, node.location.lon))
             except Exception:
                 pass
-        center = polygon_centroid(points)
+        if kind == "street" and points:
+            center = (sum(p[0] for p in points) / len(points),
+                      sum(p[1] for p in points) / len(points))
+        else:
+            center = polygon_centroid(points)
         if center:
             self.save(way.tags, center[0], center[1], f"way/{way.id}",
                       points if kind == "street" else None)
@@ -320,7 +324,7 @@ def main():
         db.executescript(SCHEMA)
         handler = OSMHandler(db)
         print(f"Reading {args.input} ...", file=sys.stderr)
-        handler.apply_file(str(args.input), locations=True, idx="flex_mem")
+        handler.apply_file(str(args.input), locations=True, idx="sparse_file_array")
         db.commit()
         has_fts = create_fts(db)
         db.commit()
