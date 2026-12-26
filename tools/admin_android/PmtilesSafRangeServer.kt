@@ -20,10 +20,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  * The selected document is never copied. The provider must expose a seekable
  * file descriptor; pipe-backed/cloud-only documents are rejected.
  */
-class PmtilesSafRangeServer(
-    private val resolver: ContentResolver,
-    private val documentUri: Uri
+class PmtilesSafRangeServer private constructor(
+    private val resolver: ContentResolver?,
+    private val documentUri: Uri?,
+    private val localFile: File?
 ) : AutoCloseable {
+    constructor(resolver: ContentResolver, documentUri: Uri) : this(resolver, documentUri, null)
+    constructor(localFile: File) : this(null, null, localFile)
     private val stopped = AtomicBoolean(false)
     private var serverSocket: ServerSocket? = null
     private var descriptor: ParcelFileDescriptor? = null
@@ -40,10 +43,19 @@ class PmtilesSafRangeServer(
     fun start(): String {
         check(serverSocket == null) { "Server already started" }
 
-        val pfd = resolver.openFileDescriptor(documentUri, "r")
-            ?: throw IOException("SAF provider did not open the selected file")
+        val pfd = if (localFile == null) {
+            resolver?.openFileDescriptor(documentUri, "r")
+                ?: throw IOException("SAF provider did not open the selected file")
+        } else null
         try {
-            val input = FileInputStream(pfd.fileDescriptor)
+            val input = if (localFile != null) {
+                if (!localFile.isFile || localFile.length() <= 0L) {
+                    throw IOException("Local PMTiles file is missing or empty")
+                }
+                FileInputStream(localFile)
+            } else {
+                FileInputStream(pfd!!.fileDescriptor)
+            }
             val fileChannel = input.channel
             val length = fileChannel.size()
             if (length <= 0L) throw IOException("Selected file is empty or not seekable")
@@ -63,7 +75,7 @@ class PmtilesSafRangeServer(
             }
             return "pmtiles://http://127.0.0.1:${socket.localPort}/kazakhstan.pmtiles"
         } catch (error: Exception) {
-            pfd.close()
+            pfd?.close()
             throw error
         }
     }
