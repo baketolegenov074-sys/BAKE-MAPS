@@ -155,7 +155,7 @@ class BakeOfflineGeocoder {
           final ax=(pts[i][0]-lon)*sx, ay=(pts[i][1]-lat)*sy, bx=(pts[i+1][0]-lon)*sx, by=(pts[i+1][1]-lat)*sy;
           final dx=bx-ax,dy=by-ay,len=dx*dx+dy*dy;
           final t=len<0.0001?0.0:(-(ax*dx+ay*dy)/len).clamp(0.0,1.0);
-          best=math.min(best,math.sqrt(math.pow(ax+t*dx,2)+math.pow(ay+t*dy,2)));
+          best=math.min(best,math.sqrt(math.pow(ax+t*dx,2)+math.pow(ay+t*dy,2))).toDouble();
         }
         return best;
       }
