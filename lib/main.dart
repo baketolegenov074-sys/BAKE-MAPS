@@ -858,7 +858,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   }
 
   Future<String?> _resolveTappedStreet(LatLng point) async {
-    await _loadSharedEdits();
     await _loadGeocoderGeoJson();
     final localExact = _localAddressAtPoint(point, exactOnly: true);
     if (localExact != null) {
