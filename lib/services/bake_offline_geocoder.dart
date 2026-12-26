@@ -104,7 +104,7 @@ class BakeOfflineGeocoder {
       'мкр':'микрорайон','мкрн':'микрорайон','микрорайон':'микрорайон','шағын':'микрорайон',
       'жм':'жилой массив','жилмассив':'жилой массив',
     };
-    return s.split(RegExp(r'\s+')).where((w)=>w.isNotEmpty).map((w)=>aliases[w]??w).join(' ');
+    return s.split(RegExp(r'\s+')).where((w)=>w.isNotEmpty && w!='дом' && w!='д').map((w)=>aliases[w]??w).join(' ');
   }
 
   Future<List<Map<String,dynamic>>> search(String query,{double? userLat,double? userLon,int limit=60}) async {
