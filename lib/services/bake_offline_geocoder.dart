@@ -115,7 +115,7 @@ class BakeOfflineGeocoder {
     List<Map<String,Object?>> rows=[];
     try {
       final match=tokens.map((t)=>'"$t"*').join(' AND ');
-      rows=db.select('SELECT p.* FROM places_fts f JOIN places p ON p.id=f.rowid WHERE places_fts MATCH ? LIMIT ?',
+      rows=db.select('SELECT p.* FROM places_fts JOIN places p ON p.id=places_fts.rowid WHERE places_fts MATCH ? LIMIT ?',
         [match,limit*3]).map((row)=>row.toColumnMap()).toList();
     } catch (_) {
       // The B-tree token table remains available if the FTS module is absent.
