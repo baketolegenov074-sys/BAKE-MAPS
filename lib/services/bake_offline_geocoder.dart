@@ -1,29 +1,33 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+
 import 'package:geolocator/geolocator.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:sqflite/sqflite.dart';
+import 'package:sqlite3/sqlite3.dart' as sqlite;
+import 'package:sqlite3_flutter_libs/sqlite3_flutter_libs.dart';
 
 class BakeOfflineGeocoder {
   BakeOfflineGeocoder._();
   static final instance = BakeOfflineGeocoder._();
   static const _cell = 0.001;
-  Database? _db;
+  sqlite.Database? _db;
   bool get isReady => _db != null;
 
   Future<void> initialize() async {
     if (_db != null) return;
+    await applyWorkaroundsToOpenSqlite3OnOldAndroidVersions();
     final docs = await getApplicationDocumentsDirectory();
     final file = File(p.join(docs.path, 'BAKE_MAPS', 'addresses.db'));
-    if (await file.exists() && await file.length() > 0) await _open(file.path);
+    if (await file.exists() && await file.length() > 0) _open(file.path);
   }
 
   Future<int> installDatabaseFromFile(File source) async {
     if (!await source.exists() || await source.length() < 100) {
       throw const FileSystemException('Файл addresses.db пустой или не найден.');
     }
+    await applyWorkaroundsToOpenSqlite3OnOldAndroidVersions();
     final docs = await getApplicationDocumentsDirectory();
     final dir = Directory(p.join(docs.path, 'BAKE_MAPS'));
     await dir.create(recursive: true);
@@ -32,23 +36,34 @@ class BakeOfflineGeocoder {
     final backup = File(target.path + '.previous');
     if (await part.exists()) await part.delete();
     await source.openRead().pipe(part.openWrite());
-    Database? check;
+
+    sqlite.Database? validation;
     try {
-      check = await openDatabase(part.path, readOnly: true, singleInstance: false);
-      final tables = await check.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('places','place_tokens','place_grid')");
-      if (!tables.any((r) => r['name'] == 'places') || !tables.any((r) => r['name'] == 'place_tokens') || !tables.any((r) => r['name'] == 'place_grid')) {
-        throw const FormatException('Это не база Bake Geocoder.');
+      validation = sqlite.sqlite3.open(part.path, mode: sqlite.OpenMode.readOnly);
+      final tables = validation.select(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('places','place_tokens','place_grid')",
+      );
+      final names = tables.map((row) => row['name']).toSet();
+      if (!names.contains('places') || !names.contains('place_tokens') || !names.contains('place_grid')) {
+        throw const FormatException('Это не полная база Bake Geocoder.');
       }
-      final count = Sqflite.firstIntValue(await check.rawQuery('SELECT COUNT(*) AS n FROM places')) ?? 0;
+      final count = validation.select('SELECT COUNT(*) AS n FROM places').first['n'] as int;
       if (count == 0) throw const FormatException('В базе нет адресных объектов.');
-      await check.close(); check = null;
-      await _db?.close(); _db = null;
+      validation.dispose();
+      validation = null;
+
+      _db?.dispose();
+      _db = null;
       if (await backup.exists()) await backup.delete();
       if (await target.exists()) await target.rename(backup.path);
-      try { await part.rename(target.path); }
-      catch (_) { if (await backup.exists()) await backup.rename(target.path); rethrow; }
       try {
-        await _open(target.path);
+        await part.rename(target.path);
+      } catch (_) {
+        if (await backup.exists()) await backup.rename(target.path);
+        rethrow;
+      }
+      try {
+        _open(target.path);
       } catch (_) {
         if (await target.exists()) await target.delete();
         if (await backup.exists()) await backup.rename(target.path);
@@ -57,19 +72,20 @@ class BakeOfflineGeocoder {
       if (await backup.exists()) await backup.delete();
       return count;
     } catch (_) {
-      await check?.close();
+      validation?.dispose();
       if (await part.exists()) await part.delete();
       rethrow;
     }
   }
 
-  Future<void> _open(String path) async {
-    final db = await openDatabase(path, readOnly: true, singleInstance: false);
-    final rows = await db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('places','place_tokens','place_grid')");
-    if (!rows.any((r) => r['name'] == 'places') ||
-        !rows.any((r) => r['name'] == 'place_tokens') ||
-        !rows.any((r) => r['name'] == 'place_grid')) {
-      await db.close();
+  void _open(String path) {
+    final db = sqlite.sqlite3.open(path, mode: sqlite.OpenMode.readOnly);
+    final rows = db.select(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('places','place_tokens','place_grid')",
+    );
+    final names = rows.map((row) => row['name']).toSet();
+    if (!names.contains('places') || !names.contains('place_tokens') || !names.contains('place_grid')) {
+      db.dispose();
       throw const FormatException('Не найдена полная схема Bake Geocoder.');
     }
     _db = db;
@@ -99,15 +115,18 @@ class BakeOfflineGeocoder {
     List<Map<String,Object?>> rows=[];
     try {
       final match=tokens.map((t)=>'"$t"*').join(' AND ');
-      rows=await db.rawQuery('SELECT p.* FROM places_fts f JOIN places p ON p.id=f.rowid WHERE places_fts MATCH ? LIMIT ?',[match,limit*3]);
+      rows=db.select('SELECT p.* FROM places_fts f JOIN places p ON p.id=f.rowid WHERE places_fts MATCH ? LIMIT ?',
+        [match,limit*3]).map((row)=>row.toColumnMap()).toList();
     } catch (_) {
+      // The B-tree token table remains available if the FTS module is absent.
       final conditions=<String>[]; final args=<Object?>[];
       for(final token in tokens) {
         conditions.add('EXISTS (SELECT 1 FROM place_tokens t WHERE t.place_id=p.id AND t.token >= ? AND t.token < ?)');
         args..add(token)..add(token+'\uffff');
       }
       args.add(limit*3);
-      rows=await db.rawQuery('SELECT p.* FROM places p WHERE '+conditions.join(' AND ')+' LIMIT ?',args);
+      rows=db.select('SELECT p.* FROM places p WHERE '+conditions.join(' AND ')+' LIMIT ?',args)
+        .map((row)=>row.toColumnMap()).toList();
     }
     final result=rows.map(_feature).toList();
     result.sort((a,b) {
@@ -130,13 +149,13 @@ class BakeOfflineGeocoder {
     return _nearest(fallback,lat,lon,250);
   }
 
-  Future<List<Map<String,Object?>>> _nearby(Database db,double lat,double lon,double radius,List<String> types) async {
+  Future<List<Map<String,Object?>>> _nearby(sqlite.Database db,double lat,double lon,double radius,List<String> types) async {
     final dLat=radius/110540, cosLat=math.cos(lat*math.pi/180).abs().clamp(0.05,1.0), dLon=radius/(111320*cosLat);
     final minLat=((lat-dLat)/_cell).floor(), maxLat=((lat+dLat)/_cell).floor();
     final minLon=((lon-dLon)/_cell).floor(), maxLon=((lon+dLon)/_cell).floor();
     final marks=List.filled(types.length,'?').join(',');
-    return db.rawQuery('SELECT DISTINCT p.* FROM place_grid g JOIN places p ON p.id=g.place_id WHERE g.lat_cell BETWEEN ? AND ? AND g.lon_cell BETWEEN ? AND ? AND p.type IN ($marks)',
-      [minLat,maxLat,minLon,maxLon,...types]);
+    return db.select('SELECT DISTINCT p.* FROM place_grid g JOIN places p ON p.id=g.place_id WHERE g.lat_cell BETWEEN ? AND ? AND g.lon_cell BETWEEN ? AND ? AND p.type IN ($marks)',
+      [minLat,maxLat,minLon,maxLon,...types]).map((row)=>row.toColumnMap()).toList();
   }
 
   Map<String,dynamic>? _nearest(List<Map<String,Object?>> rows,double lat,double lon,double radius) {
@@ -179,5 +198,5 @@ class BakeOfflineGeocoder {
     final c=(f['geometry'] as Map)['coordinates'] as List;
     return Geolocator.distanceBetween(lat,lon,(c[1] as num).toDouble(),(c[0] as num).toDouble());
   }
-  Future<void> close() async { await _db?.close(); _db=null; }
+  Future<void> close() async { _db?.dispose(); _db=null; }
 }
