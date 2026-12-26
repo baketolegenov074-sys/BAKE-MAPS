@@ -92,8 +92,10 @@ def classify(tags) -> tuple[str, str]:
     for (key, value), label in POI_TAGS.items():
         if tags.get(key) == value:
             return "poi", label
+    worship_name = " ".join(tags.get(key, "") for key in ("name", "name:ru", "name:kk")).lower()
     if tags.get("amenity") == "place_of_worship" and (
         tags.get("religion") in {"muslim", "islam"} or tags.get("denomination") == "sunni"
+        or any(word in worship_name for word in ("мечеть", "мешіт", "mosque", "masjid"))
     ):
         return "poi", "Мечеть"
     if tags.get("highway") and tag_name(tags):
@@ -282,7 +284,6 @@ class OSMHandler(osmium.SimpleHandler):
                 for node in ring:
                     if node.location.valid():
                         points.append((node.location.lat, node.location.lon))
-                break
         except Exception:
             return
         center = polygon_centroid(points)
