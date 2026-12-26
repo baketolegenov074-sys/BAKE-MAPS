@@ -135,8 +135,6 @@ class KazakhstanMapScreen extends StatefulWidget {
 }
 
 class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsBindingObserver {
-  static const String _developmentStyleUrl =
-      'https://demotiles.maplibre.org/style.json';
   static const String _mapFileName = 'kazakhstan.pmtiles';
   static const MethodChannel _sharedChannel = MethodChannel('com.bakemaps.admin/pmtiles');
   static const MethodChannel _routerChannel = MethodChannel('com.bakemaps.bake_maps/router');
@@ -221,7 +219,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   }
 
   MapLibreMapController? _mapController;
-  String _styleString = _developmentStyleUrl;
+  String _styleString = '{"version":8,"name":"BAKE MAPS offline placeholder","sources":{},"layers":[{"id":"offline-background","type":"background","paint":{"background-color":"#F8FAFC"}}]}';
   bool _mapLoaded = false;
   bool _isImporting = false;
   bool _isImportingGraph = false;
@@ -1495,7 +1493,14 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       final directory = await getApplicationDocumentsDirectory();
       final mapFile = File('${directory.path}/BAKE_MAPS/$_mapFileName');
       if (await mapFile.exists() && await mapFile.length() > 0) {
-        await _applyLocalMap('pmtiles://${Uri.file(mapFile.path)}');
+        final localUrl = await _sharedChannel.invokeMethod<String>(
+          'startPmtilesFileServer',
+          {'path': mapFile.path},
+        );
+        if (localUrl == null || localUrl.isEmpty) {
+          throw const FileSystemException('Не удалось запустить локальный сервер PMTiles.');
+        }
+        await _applyLocalMap(localUrl);
       }
     } catch (_) {
       // Keep the development map available if neither archive can be read.
@@ -1661,12 +1666,44 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         await temporaryFile.delete();
       }
       await source.openRead().pipe(temporaryFile.openWrite());
-      if (await destination.exists()) {
-        await destination.delete();
+      if (await temporaryFile.length() != await source.length()) {
+        throw const FileSystemException('Копирование PMTiles завершилось не полностью.');
       }
-      final importedFile = await temporaryFile.rename(destination.path);
-      await _applyLocalMap('pmtiles://${Uri.file(importedFile.path)}');
-      _showMessage('Карта Казахстана подключена.');
+      final check = await temporaryFile.open();
+      final copiedMagic = await check.read(7);
+      await check.close();
+      if (ascii.decode(copiedMagic, allowInvalid: true) != 'PMTiles') {
+        throw const FormatException('Скопированный файл PMTiles повреждён.');
+      }
+      File? backup;
+      if (await destination.exists()) {
+        backup = File('${destination.path}.previous');
+        if (await backup.exists()) await backup.delete();
+        await destination.rename(backup.path);
+      }
+      File importedFile;
+      try {
+        importedFile = await temporaryFile.rename(destination.path);
+      } catch (_) {
+        if (backup != null && await backup.exists()) {
+          await backup.rename(destination.path);
+        }
+        rethrow;
+      }
+      final localUrl = await _sharedChannel.invokeMethod<String>(
+        'startPmtilesFileServer',
+        {'path': importedFile.path},
+      );
+      if (localUrl == null || localUrl.isEmpty) {
+        if (backup != null && await backup.exists()) {
+          await importedFile.delete();
+          await backup.rename(destination.path);
+        }
+        throw const FileSystemException('Не удалось запустить локальный сервер PMTiles.');
+      }
+      if (backup != null && await backup.exists()) await backup.delete();
+      await _applyLocalMap(localUrl);
+      _showMessage('Офлайн-карта Казахстана подключена.');
     } catch (error) {
       _showMessage('Не удалось подключить карту: $error');
     } finally {
