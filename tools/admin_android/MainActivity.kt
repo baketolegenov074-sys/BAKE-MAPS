@@ -159,6 +159,25 @@ class MainActivity : FlutterActivity() {
                     }
                     startActivityForResult(intent, REQUEST_SHARED_FOLDER + 1)
                 }
+                "startPmtilesFileServer" -> {
+                    try {
+                        val rawPath = call.argument<String>("path")
+                            ?: throw IllegalArgumentException("Missing PMTiles path")
+                        val archive = File(rawPath).canonicalFile
+                        val appRoot = filesDir.canonicalFile
+                        if (!archive.path.startsWith(appRoot.path + File.separator) ||
+                            !archive.isFile || archive.length() <= 0L) {
+                            throw SecurityException("PMTiles file is outside app storage or empty")
+                        }
+                        server?.close()
+                        val next = PmtilesSafRangeServer(archive)
+                        val url = next.start()
+                        server = next
+                        result.success(url)
+                    } catch (e: Exception) {
+                        result.error("PMTILES_LOCAL_SERVER_FAILED", e.message, null)
+                    }
+                }
                 "loadPmtilesFromFolder" -> {
                     try {
                         val url = startPmtilesFromSavedFolder()
