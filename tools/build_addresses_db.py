@@ -11,7 +11,6 @@ and integer geographic grid for Android devices whose SQLite lacks FTS5.
 from __future__ import annotations
 
 import argparse
-import json
 import math
 import re
 import sqlite3
@@ -24,7 +23,7 @@ try:
 except ImportError as exc:
     raise SystemExit("Install pyosmium first: python -m pip install osmium") from exc
 
-CELL_DEGREES = 0.001
+CELL_DEGREES = 0.0015
 KAZAKH_FOLD = str.maketrans({
     "ә": "а", "ғ": "г", "қ": "к", "ң": "н", "ө": "о",
     "ұ": "у", "ү": "у", "һ": "х", "і": "и", "ё": "е",
@@ -145,34 +144,28 @@ def record_for(tags, lat: float, lon: float, osm_id: str,
     if not title:
         return None
 
-    names = [
-        title, name, street, number, place_name, district, city,
-        tags.get("name:ru", ""), tags.get("name:kk", ""),
-        tags.get("official_name", ""), tags.get("short_name", ""),
-        tags.get("alt_name", ""),
-    ]
-    # Store all common Russian/Kazakh abbreviations as searchable aliases.
-    if street:
-        names.extend((f"улица {street}", f"ул {street}", f"{street} көшесі",
-                      f"проспект {street}", f"пр {street}", f"{street} даңғылы"))
-    if district:
-        names.extend((f"микрорайон {district}", f"мкр {district}",
-                      f"шағын ауданы {district}", f"жилой массив {district}", f"ж/м {district}"))
-    search_text = " ".join(normalize(v) for v in names if v)
+    if kind == "house":
+        names = [title, street, place_name, number, "ул" if street else "", "мкр" if place_name or district else ""]
+    elif kind == "street":
+        names = [name, f"улица {name}", f"ул {name}", f"{name} көшесі"]
+    else:
+        names = [title, name, street, number, place_name, district, city,
+                 tags.get("name:ru", ""), tags.get("name:kk", ""),
+                 tags.get("official_name", ""), tags.get("short_name", ""), tags.get("alt_name", "")]
+    search_text = " ".join(dict.fromkeys(normalize(v) for v in names if v))
     tokens = sorted(set(search_text.split()))
     priority = {"house": 100, "poi": 80, "street": 55, "suburb": 45, "place": 35}[kind]
-    geometry_json = json.dumps([[p[1], p[0]] for p in line_geometry],
-                               ensure_ascii=False, separators=(",", ":")) if kind in {"street", "suburb", "place"} and line_geometry else None
     return {
         "type": kind, "city": city, "district": district, "street": street,
         "housenumber": number, "name": name, "display_title": title,
         "subtitle": subtitle, "lat": lat, "lon": lon, "priority": priority,
         "search_text": search_text, "lat_cell": math.floor(lat / CELL_DEGREES),
         "lon_cell": math.floor(lon / CELL_DEGREES), "osm_id": osm_id,
-        "geometry_json": geometry_json, "tokens": tokens,
+        "tokens": tokens,
     }
 
 SCHEMA = """
+PRAGMA page_size=4096;
 PRAGMA journal_mode=WAL;
 PRAGMA synchronous=NORMAL;
 PRAGMA temp_store=MEMORY;
@@ -181,21 +174,18 @@ CREATE TABLE places(
  housenumber TEXT, name TEXT, display_title TEXT NOT NULL, subtitle TEXT,
  lat REAL NOT NULL, lon REAL NOT NULL, priority INTEGER NOT NULL,
  search_text TEXT NOT NULL, lat_cell INTEGER NOT NULL, lon_cell INTEGER NOT NULL,
- osm_id TEXT UNIQUE, geometry_json TEXT
+ osm_id TEXT UNIQUE
 );
 CREATE INDEX places_grid_idx ON places(lat_cell, lon_cell);
 CREATE INDEX places_type_idx ON places(type, priority DESC);
-CREATE INDEX places_title_idx ON places(display_title);
 CREATE TABLE place_tokens(
  token TEXT NOT NULL, place_id INTEGER NOT NULL REFERENCES places(id),
  PRIMARY KEY(token, place_id)
 ) WITHOUT ROWID;
-CREATE INDEX place_tokens_place_idx ON place_tokens(place_id);
 CREATE TABLE place_grid(
  lat_cell INTEGER NOT NULL, lon_cell INTEGER NOT NULL, place_id INTEGER NOT NULL REFERENCES places(id),
  PRIMARY KEY(lat_cell,lon_cell,place_id)
 ) WITHOUT ROWID;
-CREATE INDEX place_grid_lookup_idx ON place_grid(lat_cell,lon_cell);
 """
 
 class OSMHandler(osmium.SimpleHandler):
@@ -207,20 +197,43 @@ class OSMHandler(osmium.SimpleHandler):
         self.place_cursor = db.cursor()
         self.token_cursor = db.cursor()
         self.grid_cursor = db.cursor()
+        self.street_groups = {}
 
     def save(self, tags, lat: float, lon: float, osm_id: str,
              line_geometry: list[tuple[float, float]] | None = None):
         record = record_for(tags, lat, lon, osm_id, line_geometry)
         if record is None:
             return
+        if record["type"] == "street":
+            key = (record["city"].strip().casefold(), record["district"].strip().casefold(),
+                   record["name"].strip().casefold())
+            if not key[0] and not key[1]:
+                key += (round(lat / 0.05), round(lon / 0.05))
+            group = self.street_groups.setdefault(key, {
+                "record": record, "lat_sum": 0.0, "lon_sum": 0.0, "count": 0, "cells": set()
+            })
+            group["lat_sum"] += lat
+            group["lon_sum"] += lon
+            group["count"] += 1
+            if line_geometry:
+                for a, b in zip(line_geometry, line_geometry[1:]):
+                    mean_lat = (a[0] + b[0]) * 0.5
+                    dx = (b[1]-a[1])*111320.0*math.cos(math.radians(mean_lat))
+                    dy = (b[0]-a[0])*110540.0
+                    steps = max(1, math.ceil(math.hypot(dx,dy)/180.0))
+                    for i in range(steps+1):
+                        t=i/steps
+                        la=a[0]+(b[0]-a[0])*t; lo=a[1]+(b[1]-a[1])*t
+                        group["cells"].add((math.floor(la/CELL_DEGREES),math.floor(lo/CELL_DEGREES)))
+            return
         try:
             self.place_cursor.execute("""
               INSERT OR IGNORE INTO places(
                 type,city,district,street,housenumber,name,display_title,subtitle,
-                lat,lon,priority,search_text,lat_cell,lon_cell,osm_id,geometry_json
+                lat,lon,priority,search_text,lat_cell,lon_cell,osm_id
               ) VALUES(
                 :type,:city,:district,:street,:housenumber,:name,:display_title,:subtitle,
-                :lat,:lon,:priority,:search_text,:lat_cell,:lon_cell,:osm_id,:geometry_json
+                :lat,:lon,:priority,:search_text,:lat_cell,:lon_cell,:osm_id
               )
             """, record)
             if self.place_cursor.rowcount:
@@ -230,27 +243,6 @@ class OSMHandler(osmium.SimpleHandler):
                     ((token, place_id) for token in record["tokens"])
                 )
                 cells = {(record["lat_cell"], record["lon_cell"])}
-                if line_geometry and len(line_geometry) > 1:
-                    if record["type"] == "suburb":
-                        min_lat = math.floor(min(p[0] for p in line_geometry) / CELL_DEGREES)
-                        max_lat = math.floor(max(p[0] for p in line_geometry) / CELL_DEGREES)
-                        min_lon = math.floor(min(p[1] for p in line_geometry) / CELL_DEGREES)
-                        max_lon = math.floor(max(p[1] for p in line_geometry) / CELL_DEGREES)
-                        if (max_lat - min_lat + 1) * (max_lon - min_lon + 1) <= 4000:
-                            cells.update((lat_cell, lon_cell)
-                                         for lat_cell in range(min_lat, max_lat + 1)
-                                         for lon_cell in range(min_lon, max_lon + 1))
-                    for start, end in zip(line_geometry, line_geometry[1:]):
-                        mean_lat = (start[0] + end[0]) * 0.5
-                        dx = (end[1] - start[1]) * 111320.0 * math.cos(math.radians(mean_lat))
-                        dy = (end[0] - start[0]) * 110540.0
-                        steps = max(1, math.ceil(math.hypot(dx, dy) / 80.0))
-                        for step in range(steps + 1):
-                            ratio = step / steps
-                            sample_lat = start[0] + (end[0] - start[0]) * ratio
-                            sample_lon = start[1] + (end[1] - start[1]) * ratio
-                            cells.add((math.floor(sample_lat / CELL_DEGREES),
-                                       math.floor(sample_lon / CELL_DEGREES)))
                 self.grid_cursor.executemany(
                     "INSERT OR IGNORE INTO place_grid(lat_cell,lon_cell,place_id) VALUES(?,?,?)",
                     ((lat_cell, lon_cell, place_id) for lat_cell, lon_cell in cells)
@@ -261,6 +253,29 @@ class OSMHandler(osmium.SimpleHandler):
                     print(f"Imported {self.count:,} objects", file=sys.stderr)
         except sqlite3.Error as exc:
             raise RuntimeError(f"SQLite write failed for {osm_id}: {exc}") from exc
+
+    def flush_streets(self):
+        for group in self.street_groups.values():
+            r=group["record"]
+            r["lat"]=group["lat_sum"]/group["count"]; r["lon"]=group["lon_sum"]/group["count"]
+            r["lat_cell"]=math.floor(r["lat"]/CELL_DEGREES); r["lon_cell"]=math.floor(r["lon"]/CELL_DEGREES)
+            r["osm_id"]="street-group/"+str(abs(hash((r["city"],r["district"],r["name"],r["lat_cell"],r["lon_cell"]))))
+            self.place_cursor.execute("""INSERT OR IGNORE INTO places(
+              type,city,district,street,housenumber,name,display_title,subtitle,lat,lon,priority,
+              search_text,lat_cell,lon_cell,osm_id) VALUES(
+              :type,:city,:district,:street,:housenumber,:name,:display_title,:subtitle,:lat,:lon,
+              :priority,:search_text,:lat_cell,:lon_cell,:osm_id)""",r)
+            if self.place_cursor.rowcount:
+                pid=self.place_cursor.lastrowid
+                self.token_cursor.executemany("INSERT OR IGNORE INTO place_tokens(token,place_id) VALUES(?,?)",
+                                              ((t,pid) for t in r["tokens"]))
+                cells=group["cells"] or {(r["lat_cell"],r["lon_cell"])}
+                self.grid_cursor.executemany("INSERT OR IGNORE INTO place_grid(lat_cell,lon_cell,place_id) VALUES(?,?,?)",
+                                             ((a,b,pid) for a,b in cells))
+                self.count+=1
+        self.street_groups.clear()
+        self.db.commit()
+        print(f"Grouped street objects: {self.count:,} total objects",file=sys.stderr)
 
     def node(self, node):
         if node.location.valid():
@@ -341,24 +356,17 @@ def assign_missing_districts(db: sqlite3.Connection) -> int:
     for house_id, lat, lon, lat_cell, lon_cell in houses:
         # The polygon bbox cells make the containing suburb a short indexed lookup.
         candidates = db.execute("""
-          SELECT DISTINCT p.name,p.city,p.lat,p.lon,p.geometry_json
+          SELECT DISTINCT p.name,p.city,p.lat,p.lon
           FROM place_grid g JOIN places p ON p.id=g.place_id
           WHERE p.type='suburb'
             AND g.lat_cell BETWEEN ? AND ? AND g.lon_cell BETWEEN ? AND ?
         """, (lat_cell - 10, lat_cell + 10, lon_cell - 10, lon_cell + 10)).fetchall()
         best_name = best_city = None
         best_distance = float("inf")
-        for name, city, sub_lat, sub_lon, geometry in candidates:
+        for name, city, sub_lat, sub_lon in candidates:
             if not name:
                 continue
             distance = _distance_m(lat, lon, sub_lat, sub_lon)
-            if geometry:
-                try:
-                    polygon = json.loads(geometry)
-                    if _point_in_polygon(lat, lon, polygon):
-                        distance = 0.0
-                except (TypeError, ValueError, IndexError):
-                    pass
             if distance < best_distance:
                 best_distance, best_name, best_city = distance, name, city
         # Polygon containment wins; for point-only neighbourhoods use a cautious
@@ -428,6 +436,7 @@ def main():
         handler = OSMHandler(db)
         print(f"Reading {args.input} ...", file=sys.stderr)
         handler.apply_file(str(args.input), locations=True, idx="sparse_file_array")
+        handler.flush_streets()
         db.commit()
         district_count = assign_missing_districts(db)
         print(f"Assigned neighbourhoods to {district_count:,} houses", file=sys.stderr)
@@ -435,6 +444,9 @@ def main():
         db.commit()
         db.execute("PRAGMA optimize")
         db.execute("PRAGMA journal_mode=DELETE")
+        db.commit()
+        db.execute("VACUUM")
+        db.execute("PRAGMA optimize")
         db.commit()
         count = db.execute("SELECT COUNT(*) FROM places").fetchone()[0]
         token_count = db.execute("SELECT COUNT(*) FROM place_tokens").fetchone()[0]
