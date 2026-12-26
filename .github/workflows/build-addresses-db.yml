@@ -1,0 +1,186 @@
+name: BAKE MAPS - Build offline addresses database
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "20 3 * * 1"
+  push:
+    branches:
+      - bake-maps-dev
+    paths:
+      - ".github/workflows/build-addresses-db.yml"
+      - "tools/build_addresses_db.py"
+      - "scripts/download-kazakhstan-osm.sh"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bake-maps-addresses-db
+  cancel-in-progress: false
+
+jobs:
+  build-addresses:
+    name: Build and publish addresses.db
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout BAKE MAPS
+        uses: actions/checkout@v4
+        with:
+          ref: bake-maps-dev
+
+      - name: Find OSM source in BAKE releases, otherwise download Geofabrik
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/osm-source" data/osm
+          FOUND=0
+
+          for repo in "baketolegenov074-sys/BAKE-MAPS" "baketolegenov074-sys/BAKE-NAVIGATOR"; do
+            echo "Scanning all releases in $repo"
+            releases="$(gh api --paginate "repos/$repo/releases?per_page=100" | jq -s 'add')"
+            match="$(jq -r '
+              [ .[]
+                | . as $release
+                | .assets[]
+                | select(.name | test("\\.(osm\\.pbf|osm|pbf)$"; "i"))
+                | {
+                    tag: $release.tag_name,
+                    asset: .name,
+                    created: $release.created_at
+                  }
+              ]
+              | sort_by(.created)
+              | last // empty
+              | [.tag, .asset]
+              | @tsv
+            ' <<< "$releases")"
+
+            if [[ -n "$match" ]]; then
+              IFS=$'\t' read -r tag asset <<< "$match"
+              echo "Found OSM source: $repo / $tag / $asset"
+              gh release download "$tag" --repo "$repo" --pattern "$asset" --dir "$RUNNER_TEMP/osm-source"
+              downloaded="$RUNNER_TEMP/osm-source/$asset"
+              if [[ -s "$downloaded" ]]; then
+                cp "$downloaded" "data/osm/$asset"
+                FOUND=1
+                echo "OSM_SOURCE_REPO=$repo" >> "$GITHUB_ENV"
+                echo "OSM_SOURCE_RELEASE=$tag" >> "$GITHUB_ENV"
+                echo "OSM_SOURCE_ASSET=$asset" >> "$GITHUB_ENV"
+                break
+              fi
+            fi
+          done
+
+          if [[ "$FOUND" -eq 0 ]]; then
+            echo "No .osm.pbf/.osm/.pbf release asset found in either repository."
+            echo "Downloading the current Kazakhstan extract from Geofabrik."
+            bash scripts/download-kazakhstan-osm.sh
+            echo "OSM_SOURCE_REPO=Geofabrik" >> "$GITHUB_ENV"
+            echo "OSM_SOURCE_RELEASE=latest" >> "$GITHUB_ENV"
+            echo "OSM_SOURCE_ASSET=kazakhstan-latest.osm.pbf" >> "$GITHUB_ENV"
+          fi
+
+          INPUT="$(find data/osm -maxdepth 1 -type f \\( -iname '*.osm.pbf' -o -iname '*.osm' -o -iname '*.pbf' \\) -size +0c | head -n 1)"
+          if [[ -z "$INPUT" ]]; then
+            echo "No usable OSM source file was downloaded." >&2
+            exit 1
+          fi
+          echo "OSM_INPUT=$INPUT" >> "$GITHUB_ENV"
+          ls -lh "$INPUT"
+          sha256sum "$INPUT" | tee data/osm/source.sha256
+
+      - name: Install Python OSM parser
+        run: |
+          python3 -m pip install --disable-pip-version-check --upgrade pip
+          python3 -m pip install --disable-pip-version-check osmium
+
+      - name: Build addresses.db
+        run: |
+          python3 tools/build_addresses_db.py "$OSM_INPUT" --output addresses.db
+          test -s addresses.db
+          ls -lh addresses.db
+
+      - name: Validate generated database
+        run: |
+          python3 - <<'PY'
+          import json
+          import sqlite3
+          from pathlib import Path
+
+          path = Path("addresses.db")
+          db = sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True)
+          integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+          if integrity != "ok":
+              raise SystemExit(f"SQLite integrity check failed: {integrity}")
+
+          required = {"places", "place_tokens", "place_grid"}
+          tables = {row[0] for row in db.execute(
+              "SELECT name FROM sqlite_master WHERE type IN ('table','view')"
+          )}
+          missing = required - tables
+          if missing:
+              raise SystemExit(f"Required tables are missing: {sorted(missing)}")
+
+          count = db.execute("SELECT COUNT(*) FROM places").fetchone()[0]
+          if count < 1:
+              raise SystemExit("The generated database contains no address objects.")
+
+          by_type = dict(db.execute(
+              "SELECT type, COUNT(*) FROM places GROUP BY type"
+          ).fetchall())
+          fts = "places_fts" in tables
+          summary = {
+              "file": path.name,
+              "size_bytes": path.stat().st_size,
+              "objects": count,
+              "by_type": by_type,
+              "fts5": fts,
+              "integrity_check": integrity,
+          }
+          Path("addresses-db-manifest.json").write_text(
+              json.dumps(summary, ensure_ascii=False, indent=2) + "\\n",
+              encoding="utf-8",
+          )
+          print(json.dumps(summary, ensure_ascii=False, indent=2))
+          db.close()
+          PY
+
+      - name: Write source and attribution manifest
+        run: |
+          cat > addresses-db-source.txt <<EOF
+          BAKE Offline Geocoder database
+          OSM source repository: $OSM_SOURCE_REPO
+          OSM source release: $OSM_SOURCE_RELEASE
+          OSM source asset: $OSM_SOURCE_ASSET
+          Source SHA-256:
+          $(cat data/osm/source.sha256)
+          Attribution: © OpenStreetMap contributors
+          License: Open Database License (ODbL)
+          Database: addresses.db
+          EOF
+
+      - name: Publish database in GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: bake-addresses-db-latest
+          name: BAKE MAPS — Offline Addresses Database
+          body: |
+            Automatically generated offline address database for BAKE MAPS.
+
+            Includes places, neighbourhoods, streets, buildings with house numbers,
+            and supported POIs. Generated from OpenStreetMap data.
+
+            Attribution: © OpenStreetMap contributors.
+            License: Open Database License (ODbL).
+          draft: false
+          prerelease: false
+          make_latest: false
+          files: |
+            addresses.db
+            addresses-db-manifest.json
+            addresses-db-source.txt
+          overwrite_files: true
