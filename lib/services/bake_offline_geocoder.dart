@@ -17,7 +17,7 @@ class BakeOfflineGeocoder {
 
   Future<void> initialize() async {
     if (_db != null) return;
-    await applyWorkaroundsToOpenSqlite3OnOldAndroidVersions();
+    await applyWorkaroundToOpenSqlite3OnOldAndroidVersions();
     final docs = await getApplicationDocumentsDirectory();
     final file = File(p.join(docs.path, 'BAKE_MAPS', 'addresses.db'));
     if (await file.exists() && await file.length() > 0) _open(file.path);
@@ -27,7 +27,7 @@ class BakeOfflineGeocoder {
     if (!await source.exists() || await source.length() < 100) {
       throw const FileSystemException('Файл addresses.db пустой или не найден.');
     }
-    await applyWorkaroundsToOpenSqlite3OnOldAndroidVersions();
+    await applyWorkaroundToOpenSqlite3OnOldAndroidVersions();
     final docs = await getApplicationDocumentsDirectory();
     final dir = Directory(p.join(docs.path, 'BAKE_MAPS'));
     await dir.create(recursive: true);
@@ -116,7 +116,7 @@ class BakeOfflineGeocoder {
     try {
       final match=tokens.map((t)=>'"$t"*').join(' AND ');
       rows=db.select('SELECT p.* FROM places_fts JOIN places p ON p.id=places_fts.rowid WHERE places_fts MATCH ? LIMIT ?',
-        [match,limit*3]).map((row)=>row.toColumnMap()).toList();
+        [match,limit*3]).map((row)=>Map<String,Object?>.from(row)).toList();
     } catch (_) {
       // The B-tree token table remains available if the FTS module is absent.
       final conditions=<String>[]; final args=<Object?>[];
@@ -126,7 +126,7 @@ class BakeOfflineGeocoder {
       }
       args.add(limit*3);
       rows=db.select('SELECT p.* FROM places p WHERE '+conditions.join(' AND ')+' LIMIT ?',args)
-        .map((row)=>row.toColumnMap()).toList();
+        .map((row)=>Map<String,Object?>.from(row)).toList();
     }
     final result=rows.map(_feature).toList();
     result.sort((a,b) {
@@ -155,7 +155,7 @@ class BakeOfflineGeocoder {
     final minLon=((lon-dLon)/_cell).floor(), maxLon=((lon+dLon)/_cell).floor();
     final marks=List.filled(types.length,'?').join(',');
     return db.select('SELECT DISTINCT p.* FROM place_grid g JOIN places p ON p.id=g.place_id WHERE g.lat_cell BETWEEN ? AND ? AND g.lon_cell BETWEEN ? AND ? AND p.type IN ($marks)',
-      [minLat,maxLat,minLon,maxLon,...types]).map((row)=>row.toColumnMap()).toList();
+      [minLat,maxLat,minLon,maxLon,...types]).map((row)=>Map<String,Object?>.from(row)).toList();
   }
 
   Map<String,dynamic>? _nearest(List<Map<String,Object?>> rows,double lat,double lon,double radius) {
