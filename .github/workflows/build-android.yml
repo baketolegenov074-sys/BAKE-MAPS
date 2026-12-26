@@ -36,6 +36,25 @@ jobs:
           flutter create --platforms=android --project-name bake_maps --org com.bakemaps .
           rm -f test/widget_test.dart
 
+      - name: Set single-task launch mode for the main Android activity
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          path = Path('android/app/src/main/AndroidManifest.xml')
+          content = path.read_text()
+          pattern = re.compile(r'<activity\\b(?=[^>]*android:name="[^"]*MainActivity")[^>]*>', re.DOTALL)
+          match = pattern.search(content)
+          if not match:
+              raise SystemExit('MainActivity declaration not found in AndroidManifest.xml')
+          activity = match.group(0)
+          if re.search(r'android:launchMode="[^"]+"', activity):
+              updated = re.sub(r'android:launchMode="[^"]+"', 'android:launchMode="singleTask"', activity)
+          else:
+              updated = activity[:-1] + ' android:launchMode="singleTask">'
+          path.write_text(content[:match.start()] + updated + content[match.end():])
+          PY
+
       - name: Configure BAKE MAPS ADMIN Android target
         run: |
           mkdir -p android/app/src/main/kotlin/com/bakemaps/bake_maps
