@@ -84,7 +84,7 @@ jobs:
             echo "OSM_SOURCE_ASSET=kazakhstan-latest.osm.pbf" >> "$GITHUB_ENV"
           fi
 
-          INPUT="$(find data/osm -maxdepth 1 -type f \\( -iname '*.osm.pbf' -o -iname '*.osm' -o -iname '*.pbf' \\) -size +0c | head -n 1)"
+          INPUT="$(find data/osm -maxdepth 1 -type f \( -iname '*.osm.pbf' -o -iname '*.osm' -o -iname '*.pbf' \) -size +0c | head -n 1)"
           if [[ -z "$INPUT" ]]; then
             echo "No usable OSM source file was downloaded." >&2
             exit 1
@@ -142,7 +142,7 @@ jobs:
               "integrity_check": integrity,
           }
           Path("addresses-db-manifest.json").write_text(
-              json.dumps(summary, ensure_ascii=False, indent=2) + "\\n",
+              json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
               encoding="utf-8",
           )
           print(json.dumps(summary, ensure_ascii=False, indent=2))
