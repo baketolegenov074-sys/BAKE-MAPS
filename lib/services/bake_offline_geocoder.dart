@@ -21,7 +21,7 @@ class BakeOfflineGeocoder {
   bool get isReady => _workerPort != null;
 
   Future<void> initialize() async {
-    if (_workerPort != null) return;
+    if (_workerPort != null || _db != null) return;
     final pending = _initializing;
     if (pending != null) return pending;
     final task = _initializeWorker();
@@ -319,10 +319,13 @@ class BakeOfflineGeocoder {
   }
   Future<void> close() async {
     final worker = _workerPort;
-    _workerPort = null;
     if (worker != null) {
-      try { await _request('close', {}); } catch (_) {}
+      final reply = ReceivePort();
+      worker.send(['close', <String, dynamic>{}, reply.sendPort]);
+      try { await reply.first; } catch (_) {}
+      reply.close();
     }
+    _workerPort = null;
     _db?.dispose();
     _db = null;
   }
