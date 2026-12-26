@@ -308,6 +308,75 @@ class OSMHandler(osmium.SimpleHandler):
             osm_id = f"way/{area.orig_id()}" if area.from_way() else f"relation/{area.orig_id()}"
             self.save(tags, center[0], center[1], osm_id, points if kind in {"suburb", "place"} else None)
 
+def _point_in_polygon(lat: float, lon: float, points: list) -> bool:
+    inside = False
+    if len(points) < 3:
+        return False
+    j = len(points) - 1
+    for i in range(len(points)):
+        xi, yi = float(points[i][0]), float(points[i][1])
+        xj, yj = float(points[j][0]), float(points[j][1])
+        if ((yi > lat) != (yj > lat)) and lon < (xj - xi) * (lat - yi) / (yj - yi) + xi:
+            inside = not inside
+        j = i
+    return inside
+
+
+def _distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    radius = 6371000.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dlat, dlon = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
+    a = math.sin(dlat / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dlon / 2) ** 2
+    return 2 * radius * math.asin(math.sqrt(a))
+
+
+def assign_missing_districts(db: sqlite3.Connection) -> int:
+    """Attach unlabelled houses to the OSM neighbourhood polygon containing them."""
+    houses = db.execute("""
+      SELECT id,lat,lon,lat_cell,lon_cell FROM places
+      WHERE type='house' AND (district IS NULL OR district='')
+    """)
+    update = db.cursor()
+    changed = 0
+    for house_id, lat, lon, lat_cell, lon_cell in houses:
+        # The polygon bbox cells make the containing suburb a short indexed lookup.
+        candidates = db.execute("""
+          SELECT DISTINCT p.name,p.city,p.lat,p.lon,p.geometry_json
+          FROM place_grid g JOIN places p ON p.id=g.place_id
+          WHERE p.type='suburb'
+            AND g.lat_cell BETWEEN ? AND ? AND g.lon_cell BETWEEN ? AND ?
+        """, (lat_cell - 10, lat_cell + 10, lon_cell - 10, lon_cell + 10)).fetchall()
+        best_name = best_city = None
+        best_distance = float("inf")
+        for name, city, sub_lat, sub_lon, geometry in candidates:
+            if not name:
+                continue
+            distance = _distance_m(lat, lon, sub_lat, sub_lon)
+            if geometry:
+                try:
+                    polygon = json.loads(geometry)
+                    if _point_in_polygon(lat, lon, polygon):
+                        distance = 0.0
+                except (TypeError, ValueError, IndexError):
+                    pass
+            if distance < best_distance:
+                best_distance, best_name, best_city = distance, name, city
+        # Polygon containment wins; for point-only neighbourhoods use a cautious
+        # 900 m centroid limit to avoid assigning a distant district incorrectly.
+        if best_name and best_distance <= 900:
+            update.execute("""
+              UPDATE places SET district=?,
+                city=CASE WHEN city IS NULL OR city='' THEN ? ELSE city END
+              WHERE id=?
+            """, (best_name, best_city, house_id))
+            changed += 1
+            if changed % 5000 == 0:
+                db.commit()
+                print(f"Assigned neighbourhoods to {changed:,} houses", file=sys.stderr)
+    db.commit()
+    return changed
+
+
 def create_fts(db: sqlite3.Connection) -> bool:
     try:
         db.execute("""
@@ -341,6 +410,8 @@ def main():
         print(f"Reading {args.input} ...", file=sys.stderr)
         handler.apply_file(str(args.input), locations=True, idx="sparse_file_array")
         db.commit()
+        district_count = assign_missing_districts(db)
+        print(f"Assigned neighbourhoods to {district_count:,} houses", file=sys.stderr)
         has_fts = create_fts(db)
         db.commit()
         db.execute("PRAGMA optimize")
