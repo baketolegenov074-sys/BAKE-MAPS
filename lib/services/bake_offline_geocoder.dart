@@ -35,8 +35,8 @@ class BakeOfflineGeocoder {
     Database? check;
     try {
       check = await openDatabase(part.path, readOnly: true, singleInstance: false);
-      final tables = await check.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('places','place_tokens')");
-      if (!tables.any((r) => r['name'] == 'places') || !tables.any((r) => r['name'] == 'place_tokens')) {
+      final tables = await check.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('places','place_tokens','place_grid')");
+      if (!tables.any((r) => r['name'] == 'places') || !tables.any((r) => r['name'] == 'place_tokens') || !tables.any((r) => r['name'] == 'place_grid')) {
         throw const FormatException('Это не база Bake Geocoder.');
       }
       final count = Sqflite.firstIntValue(await check.rawQuery('SELECT COUNT(*) AS n FROM places')) ?? 0;
@@ -124,7 +124,7 @@ class BakeOfflineGeocoder {
     final minLat=((lat-dLat)/_cell).floor(), maxLat=((lat+dLat)/_cell).floor();
     final minLon=((lon-dLon)/_cell).floor(), maxLon=((lon+dLon)/_cell).floor();
     final marks=List.filled(types.length,'?').join(',');
-    return db.rawQuery('SELECT * FROM places WHERE lat_cell BETWEEN ? AND ? AND lon_cell BETWEEN ? AND ? AND type IN ($marks)',
+    return db.rawQuery('SELECT DISTINCT p.* FROM place_grid g JOIN places p ON p.id=g.place_id WHERE g.lat_cell BETWEEN ? AND ? AND g.lon_cell BETWEEN ? AND ? AND p.type IN ($marks)',
       [minLat,maxLat,minLon,maxLon,...types]);
   }
 
