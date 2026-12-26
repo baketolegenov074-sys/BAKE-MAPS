@@ -114,7 +114,11 @@ def record_for(tags, lat: float, lon: float, osm_id: str,
     city = tags.get("addr:city", "") or tags.get("is_in:city", "") or tags.get("addr:town", "")
     if kind == "house":
         base = street or place_name or name
-        if base and number:
+        if street and number:
+            title = f"ул. {street}, {number}"
+        elif place_name and number:
+            title = f"мкр. {place_name}, {number}"
+        elif base and number:
             title = f"{base}, {number}"
         else:
             title = number or base
@@ -180,6 +184,11 @@ CREATE TABLE place_tokens(
  PRIMARY KEY(token, place_id)
 ) WITHOUT ROWID;
 CREATE INDEX place_tokens_place_idx ON place_tokens(place_id);
+CREATE TABLE place_grid(
+ lat_cell INTEGER NOT NULL, lon_cell INTEGER NOT NULL, place_id INTEGER NOT NULL REFERENCES places(id),
+ PRIMARY KEY(lat_cell,lon_cell,place_id)
+) WITHOUT ROWID;
+CREATE INDEX place_grid_lookup_idx ON place_grid(lat_cell,lon_cell);
 """
 
 class OSMHandler(osmium.SimpleHandler):
@@ -190,6 +199,7 @@ class OSMHandler(osmium.SimpleHandler):
         self.count = 0
         self.place_cursor = db.cursor()
         self.token_cursor = db.cursor()
+        self.grid_cursor = db.cursor()
 
     def save(self, tags, lat: float, lon: float, osm_id: str,
              line_geometry: list[tuple[float, float]] | None = None):
@@ -211,6 +221,23 @@ class OSMHandler(osmium.SimpleHandler):
                 self.token_cursor.executemany(
                     "INSERT OR IGNORE INTO place_tokens(token,place_id) VALUES(?,?)",
                     ((token, place_id) for token in record["tokens"])
+                )
+                cells = {(record["lat_cell"], record["lon_cell"])}
+                if line_geometry and len(line_geometry) > 1:
+                    for start, end in zip(line_geometry, line_geometry[1:]):
+                        mean_lat = (start[0] + end[0]) * 0.5
+                        dx = (end[1] - start[1]) * 111320.0 * math.cos(math.radians(mean_lat))
+                        dy = (end[0] - start[0]) * 110540.0
+                        steps = max(1, math.ceil(math.hypot(dx, dy) / 80.0))
+                        for step in range(steps + 1):
+                            ratio = step / steps
+                            sample_lat = start[0] + (end[0] - start[0]) * ratio
+                            sample_lon = start[1] + (end[1] - start[1]) * ratio
+                            cells.add((math.floor(sample_lat / CELL_DEGREES),
+                                       math.floor(sample_lon / CELL_DEGREES)))
+                self.grid_cursor.executemany(
+                    "INSERT OR IGNORE INTO place_grid(lat_cell,lon_cell,place_id) VALUES(?,?,?)",
+                    ((lat_cell, lon_cell, place_id) for lat_cell, lon_cell in cells)
                 )
                 self.count += 1
                 if self.count % self.commit_every == 0:
