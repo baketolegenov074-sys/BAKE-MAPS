@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:isolate';
 
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter/services.dart';
@@ -15,30 +16,110 @@ class BakeOfflineGeocoder {
   static const _cell = 0.001;
   static const _sharedChannel = MethodChannel('com.bakemaps.admin/pmtiles');
   sqlite.Database? _db;
-  bool get isReady => _db != null;
+  SendPort? _workerPort;
+  Future<void>? _initializing;
+  bool get isReady => _workerPort != null;
 
   Future<void> initialize() async {
-    if (_db != null) return;
-    await applyWorkaroundToOpenSqlite3OnOldAndroidVersions();
+    if (_workerPort != null) return;
+    final pending = _initializing;
+    if (pending != null) return pending;
+    final task = _initializeWorker();
+    _initializing = task;
     try {
-      final sharedPath = await _sharedChannel.invokeMethod<String>('copySharedAddressDbToCache');
-      if (sharedPath != null) {
-        final sharedFile = File(sharedPath);
-        if (await sharedFile.exists() && await sharedFile.length() > 100) {
-          try {
-            _open(sharedFile.path);
-            return;
-          } catch (_) {
-            // An invalid shared copy must not prevent the existing private DB fallback.
+      await task;
+    } finally {
+      if (identical(_initializing, task)) _initializing = null;
+    }
+  }
+
+  Future<void> _initializeWorker([String? preferredPath]) async {
+    await applyWorkaroundToOpenSqlite3OnOldAndroidVersions();
+    String? databasePath = preferredPath;
+    if (databasePath == null) {
+      try {
+        final sharedPath = await _sharedChannel.invokeMethod<String>('copySharedAddressDbToCache');
+        if (sharedPath != null) {
+          final sharedFile = File(sharedPath);
+          if (await sharedFile.exists() && await sharedFile.length() > 100) {
+            databasePath = sharedFile.path;
           }
         }
+      } catch (_) {
+        // Fall back to the private imported database.
       }
-    } catch (_) {
-      // Keep the existing private import path available if ADMIN folder access is absent.
     }
-    final docs = await getApplicationDocumentsDirectory();
-    final file = File(p.join(docs.path, 'BAKE_MAPS', 'addresses.db'));
-    if (await file.exists() && await file.length() > 0) _open(file.path);
+    if (databasePath == null) {
+      final docs = await getApplicationDocumentsDirectory();
+      final file = File(p.join(docs.path, 'BAKE_MAPS', 'addresses.db'));
+      if (await file.exists() && await file.length() > 0) databasePath = file.path;
+    }
+    if (databasePath == null) return;
+
+    final ready = ReceivePort();
+    await Isolate.spawn<List<Object?>>(
+      _databaseWorker,
+      [databasePath, ready.sendPort],
+      errorsAreFatal: true,
+    );
+    final response = await ready.first;
+    ready.close();
+    if (response is SendPort) _workerPort = response;
+    else if (response is String) throw StateError(response);
+  }
+
+  static void _databaseWorker(List<Object?> args) {
+    final path = args[0] as String;
+    final mainPort = args[1] as SendPort;
+    final commands = ReceivePort();
+    try {
+      BakeOfflineGeocoder.instance._open(path);
+      mainPort.send(commands.sendPort);
+      commands.listen((message) async {
+        final values = message as List<Object?>;
+        final method = values[0] as String;
+        final payload = values[1] as Map<String, dynamic>;
+        final reply = values[2] as SendPort;
+        try {
+          if (method == 'search') {
+            final result = await BakeOfflineGeocoder.instance.search(
+              payload['query'] as String,
+              userLat: payload['userLat'] as double?,
+              userLon: payload['userLon'] as double?,
+              limit: payload['limit'] as int,
+            );
+            reply.send(result);
+          } else if (method == 'reverse') {
+            reply.send(await BakeOfflineGeocoder.instance.reverseGeocode(
+              payload['lat'] as double, payload['lon'] as double,
+            ));
+          } else if (method == 'close') {
+            BakeOfflineGeocoder.instance._db?.dispose();
+            BakeOfflineGeocoder.instance._db = null;
+            reply.send(true);
+            commands.close();
+          }
+        } catch (error) {
+          reply.send({'__error': error.toString()});
+        }
+      });
+    } catch (error) {
+      mainPort.send(error.toString());
+      commands.close();
+    }
+  }
+
+  Future<dynamic> _request(String method, Map<String, dynamic> payload) async {
+    final worker = _workerPort;
+    if (worker == null) return null;
+    final reply = ReceivePort();
+    worker.send([method, payload, reply.sendPort]);
+    final result = await reply.first;
+    reply.close();
+    if (result is Map && result['__error'] != null) {
+      throw StateError(result['__error'].toString());
+    }
+    return result;
   }
 
   Future<int> installDatabaseFromFile(File source) async {
@@ -55,23 +136,9 @@ class BakeOfflineGeocoder {
     if (await part.exists()) await part.delete();
     await source.openRead().pipe(part.openWrite());
 
-    sqlite.Database? validation;
     try {
-      validation = sqlite.sqlite3.open(part.path, mode: sqlite.OpenMode.readOnly);
-      final tables = validation.select(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('places','place_tokens','place_grid')",
-      );
-      final names = tables.map((row) => row['name']).toSet();
-      if (!names.contains('places') || !names.contains('place_tokens') || !names.contains('place_grid')) {
-        throw const FormatException('Это не полная база Bake Geocoder.');
-      }
-      final count = validation.select('SELECT COUNT(*) AS n FROM places').first['n'] as int;
-      if (count == 0) throw const FormatException('В базе нет адресных объектов.');
-      validation.dispose();
-      validation = null;
-
-      _db?.dispose();
-      _db = null;
+      final count = await Isolate.run(() => _validateDatabaseFile(part.path));
+      await close();
       if (await backup.exists()) await backup.delete();
       if (await target.exists()) await target.rename(backup.path);
       try {
@@ -81,7 +148,8 @@ class BakeOfflineGeocoder {
         rethrow;
       }
       try {
-        _open(target.path);
+        await _initializeWorker(target.path);
+        if (!isReady) throw const FormatException('Не удалось открыть базу Bake Geocoder.');
       } catch (_) {
         if (await target.exists()) await target.delete();
         if (await backup.exists()) await backup.rename(target.path);
@@ -90,7 +158,6 @@ class BakeOfflineGeocoder {
       if (await backup.exists()) await backup.delete();
       return count;
     } catch (_) {
-      validation?.dispose();
       if (await part.exists()) await part.delete();
       rethrow;
     }
@@ -126,7 +193,14 @@ class BakeOfflineGeocoder {
   }
 
   Future<List<Map<String,dynamic>>> search(String query,{double? userLat,double? userLon,int limit=60}) async {
-    await initialize(); final db=_db; if(db==null)return [];
+    await initialize();
+    if (_workerPort != null) {
+      final result = await _request('search', {
+        'query': query, 'userLat': userLat, 'userLon': userLon, 'limit': limit,
+      });
+      return (result as List?)?.cast<Map<String, dynamic>>() ?? [];
+    }
+    final db=_db; if(db==null)return [];
     final normalized=normalize(query);
     final tokens=normalized.split(' ').where((v)=>v.isNotEmpty).toList();
     if(tokens.isEmpty)return [];
@@ -171,7 +245,11 @@ class BakeOfflineGeocoder {
   }
 
   Future<Map<String,dynamic>?> reverseGeocode(double lat,double lon) async {
-    await initialize(); final db=_db; if(db==null)return null;
+    await initialize();
+    if (_workerPort != null) {
+      return await _request('reverse', {'lat': lat, 'lon': lon}) as Map<String, dynamic>?;
+    }
+    final db=_db; if(db==null)return null;
     final exact=await _nearby(db,lat,lon,60,['house','poi']);
     final match=_nearest(exact,lat,lon,60); if(match!=null)return match;
     final fallback=await _nearby(db,lat,lon,250,['street','suburb','place']);
@@ -239,5 +317,32 @@ class BakeOfflineGeocoder {
     final c=(f['geometry'] as Map)['coordinates'] as List;
     return Geolocator.distanceBetween(lat,lon,(c[1] as num).toDouble(),(c[0] as num).toDouble());
   }
-  Future<void> close() async { _db?.dispose(); _db=null; }
+  Future<void> close() async {
+    final worker = _workerPort;
+    _workerPort = null;
+    if (worker != null) {
+      try { await _request('close', {}); } catch (_) {}
+    }
+    _db?.dispose();
+    _db = null;
+  }
+}
+
+
+int _validateDatabaseFile(String path) {
+  final db = sqlite.sqlite3.open(path, mode: sqlite.OpenMode.readOnly);
+  try {
+    final tables = db.select(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('places','place_tokens','place_grid')",
+    );
+    final names = tables.map((row) => row['name']).toSet();
+    if (!names.contains('places') || !names.contains('place_tokens') || !names.contains('place_grid')) {
+      throw const FormatException('Это не полная база Bake Geocoder.');
+    }
+    final count = db.select('SELECT COUNT(*) AS n FROM places').first['n'] as int;
+    if (count == 0) throw const FormatException('В базе нет адресных объектов.');
+    return count;
+  } finally {
+    db.dispose();
+  }
 }
