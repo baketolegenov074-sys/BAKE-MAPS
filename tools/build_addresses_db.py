@@ -283,7 +283,11 @@ class OSMHandler(osmium.SimpleHandler):
             return
         center = polygon_centroid(points)
         if center:
-            self.save(tags, center[0], center[1], f"area/{area.id}")
+            # Way areas are already emitted by way(); use the same OSM key
+            # to avoid indexing a closed building polygon twice. Relation areas
+            # have negative area IDs in pyosmium.
+            osm_id = f"way/{area.id}" if area.id > 0 else f"relation/{-area.id}"
+            self.save(tags, center[0], center[1], osm_id)
 
 def create_fts(db: sqlite3.Connection) -> bool:
     try:
