@@ -47,7 +47,13 @@ class BakeOfflineGeocoder {
       if (await target.exists()) await target.rename(backup.path);
       try { await part.rename(target.path); }
       catch (_) { if (await backup.exists()) await backup.rename(target.path); rethrow; }
-      await _open(target.path);
+      try {
+        await _open(target.path);
+      } catch (_) {
+        if (await target.exists()) await target.delete();
+        if (await backup.exists()) await backup.rename(target.path);
+        rethrow;
+      }
       if (await backup.exists()) await backup.delete();
       return count;
     } catch (_) {
@@ -59,8 +65,13 @@ class BakeOfflineGeocoder {
 
   Future<void> _open(String path) async {
     final db = await openDatabase(path, readOnly: true, singleInstance: false);
-    final rows = await db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='places'");
-    if (rows.isEmpty) { await db.close(); throw const FormatException('Не найдена таблица places.'); }
+    final rows = await db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('places','place_tokens','place_grid')");
+    if (!rows.any((r) => r['name'] == 'places') ||
+        !rows.any((r) => r['name'] == 'place_tokens') ||
+        !rows.any((r) => r['name'] == 'place_grid')) {
+      await db.close();
+      throw const FormatException('Не найдена полная схема Bake Geocoder.');
+    }
     _db = db;
   }
 
