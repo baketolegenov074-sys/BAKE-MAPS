@@ -1745,8 +1745,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       type: FileType.custom,
       allowedExtensions: const ['db', 'sqlite'],
     );
-    if (selected == null || selected.files.isEmpty) return;
-    final path = selected.files.first.path;
+    if (selected.isEmpty) return;
+    final path = selected.first.path;
     if (path == null) {
       _showMessage('Не удалось открыть выбранную базу.');
       return;
