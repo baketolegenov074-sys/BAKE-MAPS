@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:geolocator/geolocator.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
@@ -12,12 +13,29 @@ class BakeOfflineGeocoder {
   BakeOfflineGeocoder._();
   static final instance = BakeOfflineGeocoder._();
   static const _cell = 0.001;
+  static const _sharedChannel = MethodChannel('com.bakemaps.admin/pmtiles');
   sqlite.Database? _db;
   bool get isReady => _db != null;
 
   Future<void> initialize() async {
     if (_db != null) return;
     await applyWorkaroundToOpenSqlite3OnOldAndroidVersions();
+    try {
+      final sharedPath = await _sharedChannel.invokeMethod<String>('copySharedAddressDbToCache');
+      if (sharedPath != null) {
+        final sharedFile = File(sharedPath);
+        if (await sharedFile.exists() && await sharedFile.length() > 100) {
+          try {
+            _open(sharedFile.path);
+            return;
+          } catch (_) {
+            // An invalid shared copy must not prevent the existing private DB fallback.
+          }
+        }
+      }
+    } catch (_) {
+      // Keep the existing private import path available if ADMIN folder access is absent.
+    }
     final docs = await getApplicationDocumentsDirectory();
     final file = File(p.join(docs.path, 'BAKE_MAPS', 'addresses.db'));
     if (await file.exists() && await file.length() > 0) _open(file.path);
