@@ -152,6 +152,16 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   // must resolve neighborhood names through the geocoders and OSM data.
   String _normalizeLocalQuery(String value) => BakeOfflineGeocoder.normalize(value);
 
+  Future<bool> _hasInternetAccess() async {
+    try {
+      final addresses = await InternetAddress.lookup('photon.komoot.io')
+          .timeout(const Duration(seconds: 2));
+      return addresses.isNotEmpty && addresses.first.rawAddress.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
   String _normalizeMicrodistrictQuery(String value) {
     final normalized = _normalizeLocalQuery(value);
     // Rewrite only explicit microdistrict queries, never ordinary numbers.
@@ -655,6 +665,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     }
     final photonQuery = _normalizeMicrodistrictQuery(query);
     setState(() => _addressResults = []);
+    if (!await _hasInternetAccess()) {
+      if (mounted) setState(() => _isSearchingAddress = false);
+      return;
+    }
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
     try {
       var merged = <Map<String, dynamic>>[];
@@ -880,6 +894,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (offline != null) {
       return _tappedStreetLabel(offline['properties'] as Map<String, dynamic>);
     }
+    if (!await _hasInternetAccess()) return null;
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     final lat = point.latitude.toString();
     final lon = point.longitude.toString();
