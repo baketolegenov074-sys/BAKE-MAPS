@@ -293,6 +293,7 @@ class OSMHandler(osmium.SimpleHandler):
                 for node in ring:
                     if node.location.valid():
                         points.append((node.location.lat, node.location.lon))
+                break
         except Exception:
             return
         center = polygon_centroid(points)
