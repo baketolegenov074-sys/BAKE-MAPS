@@ -271,7 +271,8 @@ class OSMHandler(osmium.SimpleHandler):
                 pid=self.place_cursor.lastrowid
                 self.token_cursor.executemany("INSERT OR IGNORE INTO place_tokens(token,place_id) VALUES(?,?)",
                                               ((t,pid) for t in r["tokens"]))
-                cells=group["cells"] or {(r["lat_cell"],r["lon_cell"])}
+                cells=group["cells"] or set()
+                cells.add((r["lat_cell"],r["lon_cell"]))
                 self.grid_cursor.executemany("INSERT OR IGNORE INTO place_grid(lat_cell,lon_cell,place_id) VALUES(?,?,?)",
                                              ((a,b,pid) for a,b in cells))
                 self.count+=1
