@@ -144,6 +144,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   bool _geocoderGeoJsonLoaded = false;
   bool _hasSharedEditsFolder = false;
   bool _isImportingAddressDb = false;
+  bool _isOfflineGeocoderReady = false;
 
   static const double _school88Longitude = 69.580555;
   static const double _school88Latitude = 42.389204;
@@ -1753,6 +1754,14 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     });
   }
 
+  Future<void> _initializeOfflineGeocoderStatus() async {
+    try {
+      await BakeOfflineGeocoder.instance.initialize();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _isOfflineGeocoderReady = BakeOfflineGeocoder.instance.isReady);
+  }
+
   Future<void> _importAddressDatabase() async {
     if (_isImportingAddressDb) return;
     final selected = await FilePicker.pickFiles(
@@ -1768,7 +1777,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     setState(() => _isImportingAddressDb = true);
     try {
       final count = await BakeOfflineGeocoder.instance.installDatabaseFromFile(File(path));
-      if (mounted) _showMessage('База адресов подключена: ' + count.toString() + ' объектов.');
+      if (mounted) {
+        setState(() => _isOfflineGeocoderReady = BakeOfflineGeocoder.instance.isReady);
+        _showMessage('Геокодер подключён: ' + count.toString() + ' объектов.');
+      }
     } catch (error) {
       if (mounted) _showMessage('Не удалось подключить базу адресов: ' + error.toString());
     } finally {
@@ -1900,7 +1912,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
             Card(child: ListTile(
               leading: const Icon(Icons.storage, color: Color(0xFFF2C94C)),
               title: const Text('База адресов Bake Geocoder'),
-              subtitle: Text(_isImportingAddressDb ? 'Загрузка базы…' : BakeOfflineGeocoder.instance.isReady ? 'Офлайн-поиск подключён' : 'Подключить addresses.db'),
+              subtitle: Text(_isImportingAddressDb ? 'Подключение базы…' : _isOfflineGeocoderReady ? 'Геокодер подключён' : 'Геокодер не подключён'),
               trailing: _isImportingAddressDb ? const CircularProgressIndicator() : const Icon(Icons.chevron_right),
               onTap: _isImportingAddressDb ? null : () async {
                 Navigator.of(screenContext).pop();
@@ -1992,7 +2004,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     WidgetsBinding.instance.addObserver(this);
     _loadLocalMapIfPresent();
     unawaited(_loadGeocoderGeoJson());
-    unawaited(BakeOfflineGeocoder.instance.initialize().catchError((_) {}));
+    unawaited(_initializeOfflineGeocoderStatus());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initializeRouter();
       _initializeLocation();
