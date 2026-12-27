@@ -33,7 +33,8 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         val endSnapDistanceMeters: Double? = null
     )
     private data class Candidate(val index: Int, val distance: Double)
-    private data class QueueItem(val node: Int, val cost: Long, val estimate: Long)
+    private data class SearchState(val node: Int, val incomingEdge: Int)
+    private data class QueueItem(val state: SearchState, val cost: Long, val estimate: Long)
     private var channel: FileChannel? = null
     private var mapped: ByteBuffer? = null
     private var nodeCount = 0
@@ -157,20 +158,24 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         require(start.index != end.index || endSnap != null) { "Начало и финиш находятся слишком близко" }
         val initialDistance = originSnap?.let { (it.edgeDistance * (1.0 - it.fraction)).roundToLong().coerceAtLeast(0L) } ?: 0L
 
-        val distances = HashMap<Int, Long>(65_536)
-        val previous = HashMap<Int, Int>(65_536)
-        val previousEdge = HashMap<Int, Int>(65_536)
+        // Search state includes the incoming directed edge. A node-only key can
+        // discard a valid arrival direction at junctions and makes turn rules impossible.
+        val startState = SearchState(start.index, originSnap?.edgeIndex ?: -1)
+        val distances = HashMap<SearchState, Long>(65_536)
+        val previous = HashMap<SearchState, SearchState>(65_536)
+        val previousEdge = HashMap<SearchState, Int>(65_536)
         val queue = PriorityQueue<QueueItem>(compareBy<QueueItem> { it.estimate }.thenBy { it.cost })
-        distances[start.index] = initialDistance
-        queue.add(QueueItem(start.index, initialDistance, initialDistance + heuristic(data, start.index, end.index)))
-        var reached = false
+        distances[startState] = initialDistance
+        queue.add(QueueItem(startState, initialDistance, initialDistance + heuristic(data, start.index, end.index)))
+        var reachedState: SearchState? = null
         var visited = 0
         while (queue.isNotEmpty()) {
             val current = queue.poll()
-            if (distances[current.node] != current.cost) continue
-            if (current.node == end.index) { reached = true; break }
+            val state = current.state
+            if (distances[state] != current.cost) continue
+            if (state.node == end.index) { reachedState = state; break }
             if (++visited > 2_000_000) error("Поиск маршрута превысил безопасный лимит")
-            val nodeBase = nodesOffset.toInt() + current.node * 40
+            val nodeBase = nodesOffset.toInt() + state.node * 40
             val first = data.getLong(nodeBase + 24).toInt()
             val count = data.getInt(nodeBase + 32)
             for (j in 0 until count) {
@@ -180,7 +185,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
                 val next = data.getInt(edgeBase)
                 val distance = data.getInt(edgeBase + 4).toLong() and 0xffffffffL
                 if (next !in 0 until nodeCount) continue
-                val fromBase = nodesOffset.toInt() + current.node * 40
+                val fromBase = nodesOffset.toInt() + state.node * 40
                 val toBase = nodesOffset.toInt() + next * 40
                 val edgeLat = (data.getDouble(fromBase + 8) + data.getDouble(toBase + 8)) * 0.5
                 val edgeLon = (data.getDouble(fromBase + 16) + data.getDouble(toBase + 16)) * 0.5
@@ -193,23 +198,25 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
                     else -> 1.0
                 }
                 val nextCost = current.cost + (distance * roadClassPenalty).roundToLong()
-                if (nextCost < (distances[next] ?: Long.MAX_VALUE)) {
-                    distances[next] = nextCost
-                    previous[next] = current.node
-                    previousEdge[next] = edgeIndex
-                    queue.add(QueueItem(next, nextCost, nextCost + heuristic(data, next, end.index)))
+                val nextState = SearchState(next, edgeIndex)
+                if (nextCost < (distances[nextState] ?: Long.MAX_VALUE)) {
+                    distances[nextState] = nextCost
+                    previous[nextState] = state
+                    previousEdge[nextState] = edgeIndex
+                    queue.add(QueueItem(nextState, nextCost, nextCost + heuristic(data, next, end.index)))
                 }
             }
         }
+        val finalState = requireNotNull(reachedState) { "Маршрут по локальному графу не найден" }
         check(reached) { "Маршрут по локальному графу не найден" }
         val routeNodes = ArrayList<Int>()
         val routeEdges = ArrayList<Int>()
-        var cursor = end.index
-        routeNodes.add(cursor)
-        while (cursor != start.index) {
-            routeEdges.add(previousEdge[cursor] ?: error("Ошибка восстановления маршрута"))
-            cursor = previous[cursor] ?: error("Неполный маршрут")
-            routeNodes.add(cursor)
+        var cursorState = finalState
+        routeNodes.add(cursorState.node)
+        while (cursorState != startState) {
+            routeEdges.add(previousEdge[cursorState] ?: error("Ошибка восстановления маршрута"))
+            cursorState = previous[cursorState] ?: error("Неполный маршрут")
+            routeNodes.add(cursorState.node)
         }
         routeNodes.reverse()
         routeEdges.reverse()
