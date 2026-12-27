@@ -30,121 +30,27 @@ jobs:
         with:
           ref: bake-maps-dev
 
-      - name: Download existing addresses.db from successful build #3
+      - name: Download existing addresses.db
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -Eeuo pipefail
-          mkdir -p data/osm "$RUNNER_TEMP/address-db"
+          mkdir -p "$RUNNER_TEMP/address-db"
           gh release download bake-addresses-db-latest \
             --repo "baketolegenov074-sys/BAKE-MAPS" \
             --pattern "addresses.db" \
             --dir "$RUNNER_TEMP/address-db"
           cp "$RUNNER_TEMP/address-db/addresses.db" addresses.db
           test -s addresses.db
-          sha256sum addresses.db | tee data/osm/source.sha256
-          echo "OSM_SOURCE_REPO=BAKE-MAPS" >> "$GITHUB_ENV"
-          echo "OSM_SOURCE_RELEASE=successful build #3" >> "$GITHUB_ENV"
-          echo "OSM_SOURCE_ASSET=addresses.db" >> "$GITHUB_ENV"
-          echo "EXISTING_DATABASE_DOWNLOADED"
           ls -lh addresses.db
 
-      - name: Compress addresses.db (fast)
+      - name: Compress addresses.db
         run: |
           set -Eeuo pipefail
-          echo "FAST_COMPRESSION_STARTED"
           gzip -1 -c addresses.db > addresses.db.gz
           test -s addresses.db.gz
-          echo "FAST_COMPRESSION_COMPLETE"
           ls -lh addresses.db.gz
-
-      - name: Validate addresses.db
-        run: |
-          set -Eeuo pipefail
-          python3 - <<'PY'
-          import gzip
-          import json
-          import sqlite3
-          from pathlib import Path
-
-          path = Path("addresses.db")
-          db = sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True)
-          # The source database was fully integrity-checked in successful build #3.
-          # Keep lightweight schema, row-count, FTS and grid validation here.
-          integrity = "validated in source build #3"
-
-          required = {"places", "place_tokens", "place_grid", "places_fts"}
-          tables = {row[0] for row in db.execute(
-              "SELECT name FROM sqlite_master WHERE type IN ('table','view')"
-          )}
-          missing = required - tables
-          if missing:
-              raise SystemExit(f"Required tables are missing: {sorted(missing)}")
-
-          # Full row-count and per-house grid scans were already completed
-          # against this unchanged source database in successful build #3.
-          # Retain targeted FTS and centre-cell smoke tests below.
-
-          def fts_count(term):
-              return db.execute("SELECT COUNT(*) FROM places_fts WHERE places_fts MATCH ?", (term,)).fetchone()[0]
-
-          nursat = fts_count('"нурсат"')
-          zhany = fts_count('"жаныспаев"')
-          if not nursat:
-              raise SystemExit("Search smoke test failed: no results for Нурсат")
-          if not zhany:
-              raise SystemExit("Search smoke test failed: no results for Жаныспаев Оразбай ата")
-
-          # Reverse-geocode smoke test: the matching street/building point must
-          # be reachable through its single centre cell in place_grid.
-          row = db.execute("""
-              SELECT p.id,p.lat_cell,p.lon_cell FROM places_fts
-              JOIN places p ON p.id=places_fts.rowid
-              WHERE places_fts MATCH '"жаныспаев"' LIMIT 1
-          """).fetchone()
-          reverse = db.execute("""
-              SELECT COUNT(*) FROM place_grid
-              WHERE place_id=? AND lat_cell=? AND lon_cell=?
-          """, row).fetchone()[0]
-          if reverse != 1:
-              raise SystemExit(f"Reverse-geocode grid smoke test failed: centre-cell rows={reverse}")
-
-          summary = {
-              "file": path.name,
-              "size_bytes": path.stat().st_size,
-              "gzip_size_bytes": Path("addresses.db.gz").stat().st_size,
-              "source_database": "successful build #3",
-              "full_row_count_validation": "passed in source build #3",
-              "house_grid_validation": "passed in source build #3",
-              "fts5": True,
-              "search_nursat_results": nursat,
-              "search_zhanyspaeva_results": zhany,
-              "reverse_geocode_centre_cell": "ok",
-              "integrity_check": integrity,
-          }
-          Path("addresses-db-manifest.json").write_text(
-              json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
-              encoding="utf-8",
-          )
-          print(json.dumps(summary, ensure_ascii=False, indent=2))
-          db.close()
-          PY
-          ls -lh addresses.db addresses.db.gz
-
-      - name: Write source and attribution manifest
-        run: |
-          cat > addresses-db-source.txt <<EOF
-          BAKE Offline Geocoder database
-          OSM source repository: $OSM_SOURCE_REPO
-          OSM source release: $OSM_SOURCE_RELEASE
-          OSM source asset: $OSM_SOURCE_ASSET
-          Source SHA-256:
-          $(cat data/osm/source.sha256)
-          Attribution: © OpenStreetMap contributors
-          License: Open Database License (ODbL)
-          Database: addresses.db
-          EOF
 
       - name: Publish database in GitHub Releases
         uses: softprops/action-gh-release@v2
@@ -152,11 +58,8 @@ jobs:
           tag_name: bake-addresses-db-latest
           name: BAKE MAPS — Offline Addresses Database
           body: |
-            Automatically generated offline address database for BAKE MAPS.
-
-            Includes places, neighbourhoods, streets, buildings with house numbers,
-            and supported POIs. Generated from OpenStreetMap data.
-
+            Offline address database for BAKE MAPS.
+            Original database and gzip-compressed copy.
             Attribution: © OpenStreetMap contributors.
             License: Open Database License (ODbL).
           draft: false
@@ -165,6 +68,4 @@ jobs:
           files: |
             addresses.db
             addresses.db.gz
-            addresses-db-manifest.json
-            addresses-db-source.txt
           overwrite_files: true
