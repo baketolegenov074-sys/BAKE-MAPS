@@ -1036,17 +1036,13 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     await _loadGeocoderGeoJson();
     final hasInternet = await _hasInternetAccess();
     if (!hasInternet) {
-    final localExact = _localAddressAtPoint(point, exactOnly: true);
-    if (localExact != null) {
-      return _tappedStreetLabel(localExact['properties'] as Map<String, dynamic>);
-    }
     Map<String, dynamic>? offline;
     try {
       offline = await BakeOfflineGeocoder.instance.reverseGeocode(point.latitude, point.longitude);
     } catch (_) {}
     if (offline != null) {
-      final kind = ((offline['properties'] as Map<String, dynamic>)['kind'] ?? '').toString();
-      if (kind == 'house' || kind == 'poi') {
+      final kind = ((offline['properties'] as Map<String, dynamic>)['kind'] ?? '').toString().toLowerCase();
+      if (kind == 'street' || kind == 'road') {
         return _tappedStreetLabel(offline['properties'] as Map<String, dynamic>);
       }
     }
@@ -1072,6 +1068,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         }
       }
       return _tappedStreetLabel(localProperties);
+    }
+    final localExact = _localAddressAtPoint(point, exactOnly: true);
+    if (localExact != null) {
+      return _tappedStreetLabel(localExact['properties'] as Map<String, dynamic>);
     }
     if (offline != null) {
       return _tappedStreetLabel(offline['properties'] as Map<String, dynamic>);
