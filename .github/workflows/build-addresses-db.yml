@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: bake-maps-addresses-db
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build-addresses:
@@ -30,80 +30,24 @@ jobs:
         with:
           ref: bake-maps-dev
 
-      - name: Find OSM source in BAKE releases, otherwise download Geofabrik
+      - name: Download existing addresses.db from successful build #3
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -Eeuo pipefail
-          mkdir -p "$RUNNER_TEMP/osm-source" data/osm
-          FOUND=0
-
-          for repo in "baketolegenov074-sys/BAKE-MAPS" "baketolegenov074-sys/BAKE-NAVIGATOR"; do
-            echo "Scanning all releases in $repo"
-            releases="$(gh api --paginate "repos/$repo/releases?per_page=100" | jq -s 'add')"
-            match="$(jq -r '
-              [ .[]
-                | . as $release
-                | .assets[]
-                | select(.name | test("\\.(osm\\.pbf|osm|pbf)$"; "i"))
-                | {
-                    tag: $release.tag_name,
-                    asset: .name,
-                    created: $release.created_at
-                  }
-              ]
-              | sort_by(.created)
-              | last // empty
-              | [.tag, .asset]
-              | @tsv
-            ' <<< "$releases")"
-
-            if [[ -n "$match" ]]; then
-              IFS=$'\t' read -r tag asset <<< "$match"
-              echo "Found OSM source: $repo / $tag / $asset"
-              gh release download "$tag" --repo "$repo" --pattern "$asset" --dir "$RUNNER_TEMP/osm-source"
-              downloaded="$RUNNER_TEMP/osm-source/$asset"
-              if [[ -s "$downloaded" ]]; then
-                cp "$downloaded" "data/osm/$asset"
-                FOUND=1
-                echo "OSM_SOURCE_REPO=$repo" >> "$GITHUB_ENV"
-                echo "OSM_SOURCE_RELEASE=$tag" >> "$GITHUB_ENV"
-                echo "OSM_SOURCE_ASSET=$asset" >> "$GITHUB_ENV"
-                break
-              fi
-            fi
-          done
-
-          if [[ "$FOUND" -eq 0 ]]; then
-            echo "No .osm.pbf/.osm/.pbf release asset found in either repository."
-            echo "Downloading the current Kazakhstan extract from Geofabrik."
-            bash scripts/download-kazakhstan-osm.sh
-            echo "OSM_SOURCE_REPO=Geofabrik" >> "$GITHUB_ENV"
-            echo "OSM_SOURCE_RELEASE=latest" >> "$GITHUB_ENV"
-            echo "OSM_SOURCE_ASSET=kazakhstan-latest.osm.pbf" >> "$GITHUB_ENV"
-          fi
-
-          INPUT="$(find data/osm -maxdepth 1 -type f \( -iname '*.osm.pbf' -o -iname '*.osm' -o -iname '*.pbf' \) -size +0c | head -n 1)"
-          if [[ -z "$INPUT" ]]; then
-            echo "No usable OSM source file was downloaded." >&2
-            exit 1
-          fi
-          echo "OSM_INPUT=$INPUT" >> "$GITHUB_ENV"
-          ls -lh "$INPUT"
-          sha256sum "$INPUT" | tee data/osm/source.sha256
-
-      - name: Install Python OSM parser
-        run: |
-          python3 -m pip install --disable-pip-version-check --upgrade pip
-          python3 -m pip install --disable-pip-version-check osmium
-
-      - name: Build addresses.db
-        run: |
-          set -Eeuo pipefail
-          python3 tools/build_addresses_db.py "$OSM_INPUT" --output addresses.db
+          mkdir -p data/osm "$RUNNER_TEMP/address-db"
+          gh release download bake-addresses-db-latest \
+            --repo "baketolegenov074-sys/BAKE-MAPS" \
+            --pattern "addresses.db" \
+            --dir "$RUNNER_TEMP/address-db"
+          cp "$RUNNER_TEMP/address-db/addresses.db" addresses.db
           test -s addresses.db
-          echo "DATABASE_BUILD_COMPLETE"
+          sha256sum addresses.db | tee data/osm/source.sha256
+          echo "OSM_SOURCE_REPO=BAKE-MAPS" >> "$GITHUB_ENV"
+          echo "OSM_SOURCE_RELEASE=successful build #3" >> "$GITHUB_ENV"
+          echo "OSM_SOURCE_ASSET=addresses.db" >> "$GITHUB_ENV"
+          echo "EXISTING_DATABASE_DOWNLOADED"
           ls -lh addresses.db
 
       - name: Compress addresses.db (fast)
