@@ -53,9 +53,6 @@ class BakeOfflineGeocoder {
       final file = File(p.join(docs.path, 'BAKE_MAPS', 'addresses.db'));
       if (await file.exists() && await file.length() > 0) databasePath = file.path;
     }
-    if (databasePath == null) {
-      databasePath = await _downloadDatabaseIfAvailable();
-    }
     if (databasePath == null) return;
 
     final ready = ReceivePort();
@@ -68,42 +65,6 @@ class BakeOfflineGeocoder {
     ready.close();
     if (response is SendPort) _workerPort = response;
     else if (response is String) throw StateError(response);
-  }
-
-  Future<String?> _downloadDatabaseIfAvailable() async {
-    final docs = await getApplicationDocumentsDirectory();
-    final dir = Directory(p.join(docs.path, 'BAKE_MAPS'));
-    await dir.create(recursive: true);
-    final target = File(p.join(dir.path, 'addresses.db'));
-    final part = File(target.path + '.download');
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
-    try {
-      final uri = Uri.parse(
-        'https://github.com/baketolegenov074-sys/BAKE-MAPS/releases/download/'
-        'bake-addresses-db-latest/addresses.db.gz',
-      );
-      final request = await client.getUrl(uri).timeout(const Duration(seconds: 25));
-      request.headers.set(HttpHeaders.userAgentHeader, 'BAKE-MAPS/0.2 (offline address database)');
-      final response = await request.close().timeout(const Duration(seconds: 30));
-      if (response.statusCode != HttpStatus.ok) return null;
-      if (response.contentLength > 0 && response.contentLength > 512 * 1024 * 1024) {
-        return null;
-      }
-      if (await part.exists()) await part.delete();
-      await GZipCodec().decoder.bind(response)
-          .timeout(const Duration(minutes: 10))
-          .pipe(part.openWrite());
-      final count = await Isolate.run(() => _validateDatabaseFile(part.path));
-      if (count <= 0) throw const FormatException('Пустая база адресов.');
-      if (await target.exists()) await target.delete();
-      await part.rename(target.path);
-      return target.path;
-    } catch (_) {
-      if (await part.exists()) await part.delete();
-      return null;
-    } finally {
-      client.close(force: true);
-    }
   }
 
   static void _databaseWorker(List<Object?> args) {
