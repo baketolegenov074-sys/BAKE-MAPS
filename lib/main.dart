@@ -1777,7 +1777,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (_isImportingAddressDb) return;
     final selected = await FilePicker.pickFiles(
       type: FileType.custom,
-      allowedExtensions: const ['db', 'sqlite'],
+      allowedExtensions: const ['db', 'sqlite', 'gz', 'zip'],
     );
     if (selected.isEmpty) return;
     final path = selected.first.path;
