@@ -29,6 +29,9 @@ class MainActivity : FlutterActivity() {
         private const val PREFS = "bake_maps_shared"
         private const val TREE_URI = "tree_uri"
         private const val MAP_TREE_URI = "map_tree_uri"
+        private const val GRAPH_URI = "router_graph_uri"
+        private const val GRAPH_PATH = "router_graph_path"
+        private const val ADDRESS_DB_PATH = "address_db_path"
     }
     private var pending: MethodChannel.Result? = null
     private var pendingFolder: MethodChannel.Result? = null
@@ -42,7 +45,18 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 // Automatic graph discovery/loading is intentionally disabled.
                 // X1 is loaded only after the user presses the manual import button.
-                "initRouter" -> result.success(mapOf("ready" to false))
+                "initRouter" -> routerScope.launch {
+                    val ready = withContext(Dispatchers.IO) {
+                        if (compactRouter.isReady()) true else {
+                            val saved = getSharedPreferences(PREFS, MODE_PRIVATE).getString(GRAPH_PATH, null)
+                            val file = saved?.let { File(it) }?.takeIf { it.isFile && it.length() > 40L }
+                                ?: File(filesDir, "kazakhstan.bri").takeIf { it.isFile && it.length() > 40L }
+                            try { if (file != null) compactRouter.openBundledFile(file); compactRouter.isReady() }
+                            catch (_: Exception) { false }
+                        }
+                    }
+                    result.success(mapOf("ready" to ready))
+                }
                 "pickAndImportGraph" -> {
                     if (pendingGraph != null) result.error("BUSY", "Выбор графа уже открыт", null)
                     else {
@@ -226,6 +240,8 @@ class MainActivity : FlutterActivity() {
                                 part.delete()
                                 throw IllegalStateException("Не удалось сохранить временную копию addresses.db")
                             }
+                            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                                .putString(ADDRESS_DB_PATH, target.absolutePath).apply()
                             result.success(target.absolutePath)
                         }
                     } catch (e: Exception) {
@@ -355,6 +371,16 @@ class MainActivity : FlutterActivity() {
                 return
             }
             val uri = data.data!!
+            try {
+                val grantFlags = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
+                contentResolver.takePersistableUriPermission(uri, grantFlags)
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putString(GRAPH_URI, uri.toString())
+                    .putString(GRAPH_PATH, File(filesDir, "kazakhstan.bri").absolutePath).apply()
+            } catch (error: Exception) {
+                callback?.error("GRAPH_PERMISSION_FAILED", error.message ?: "Не удалось сохранить доступ к графу", null)
+                return
+            }
             routerScope.launch {
                 try {
                     val ready = withContext(Dispatchers.IO) {
