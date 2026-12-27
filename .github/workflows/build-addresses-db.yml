@@ -90,18 +90,18 @@ jobs:
               return db.execute("SELECT COUNT(*) FROM places_fts WHERE places_fts MATCH ?", (term,)).fetchone()[0]
 
           nursat = fts_count('"нурсат"')
-          zhany = fts_count('"жаныспаева"')
+          zhany = fts_count('"жаныспаев"')
           if not nursat:
               raise SystemExit("Search smoke test failed: no results for Нурсат")
           if not zhany:
-              raise SystemExit("Search smoke test failed: no results for Жаныспаева")
+              raise SystemExit("Search smoke test failed: no results for Жаныспаев Оразбай ата")
 
           # Reverse-geocode smoke test: the matching street/building point must
           # be reachable through its single centre cell in place_grid.
           row = db.execute("""
               SELECT p.id,p.lat_cell,p.lon_cell FROM places_fts
               JOIN places p ON p.id=places_fts.rowid
-              WHERE places_fts MATCH '"жаныспаева"' LIMIT 1
+              WHERE places_fts MATCH '"жаныспаев"' LIMIT 1
           """).fetchone()
           reverse = db.execute("""
               SELECT COUNT(*) FROM place_grid
