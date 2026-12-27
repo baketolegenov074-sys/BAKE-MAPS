@@ -13,7 +13,6 @@ import 'package:sqlite3_flutter_libs/sqlite3_flutter_libs.dart';
 class BakeOfflineGeocoder {
   BakeOfflineGeocoder._();
   static final instance = BakeOfflineGeocoder._();
-  static const _cell = 0.001;
   static const _sharedChannel = MethodChannel('com.bakemaps.admin/pmtiles');
   sqlite.Database? _db;
   SendPort? _workerPort;
