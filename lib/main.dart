@@ -1756,11 +1756,21 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   }
 
   Future<void> _initializeOfflineGeocoderStatus() async {
+    String? connectionError;
     try {
       await BakeOfflineGeocoder.instance.initialize();
-    } catch (_) {}
+    } catch (error) {
+      connectionError = error.toString();
+    }
+    final ready = BakeOfflineGeocoder.instance.isReady;
     if (!mounted) return;
-    setState(() => _isOfflineGeocoderReady = BakeOfflineGeocoder.instance.isReady);
+    final wasReady = _isOfflineGeocoderReady;
+    setState(() => _isOfflineGeocoderReady = ready);
+    if (ready && !wasReady) {
+      _showMessage('Геокодер подключён');
+    } else if (connectionError != null) {
+      _showMessage('Ошибка подключения геокодера: ' + connectionError);
+    }
   }
 
   Future<void> _importAddressDatabase() async {
