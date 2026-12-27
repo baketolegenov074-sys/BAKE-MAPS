@@ -1034,6 +1034,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   Future<String?> _resolveTappedStreet(LatLng point) async {
     await _loadGeocoderGeoJson();
+    final hasInternet = await _hasInternetAccess();
+    if (!hasInternet) {
     final localExact = _localAddressAtPoint(point, exactOnly: true);
     if (localExact != null) {
       return _tappedStreetLabel(localExact['properties'] as Map<String, dynamic>);
@@ -1074,7 +1076,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (offline != null) {
       return _tappedStreetLabel(offline['properties'] as Map<String, dynamic>);
     }
-    if (!await _hasInternetAccess()) return null;
+    }
+    if (!hasInternet) return null;
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     final lat = point.latitude.toString();
     final lon = point.longitude.toString();
@@ -1092,10 +1095,24 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           final data = jsonDecode(await response.transform(utf8.decoder).join())
               as Map<String, dynamic>;
           final features = data['features'] as List<dynamic>? ?? [];
+          Map<String, dynamic>? nearestRoad;
+          var nearestRoadDistance = double.infinity;
           for (final item in features.whereType<Map<String, dynamic>>()) {
-            final label = _tappedStreetLabel(
-              item['properties'] as Map<String, dynamic>? ?? {},
-            );
+            final properties = item['properties'] as Map<String, dynamic>? ?? {};
+            final osmKey = (properties['osm_key'] ?? '').toString().toLowerCase();
+            final kind = (properties['kind'] ?? properties['type'] ?? '').toString().toLowerCase();
+            final isRoad = osmKey == 'highway' || kind == 'street' || kind == 'road';
+            if (!isRoad) continue;
+            final match = _nearestGeometryMatch(item['geometry'], point);
+            if (match == null) continue;
+            final distance = (match['distance_m'] as num).toDouble();
+            if (distance < nearestRoadDistance) {
+              nearestRoadDistance = distance;
+              nearestRoad = properties;
+            }
+          }
+          if (nearestRoad != null) {
+            final label = _tappedStreetLabel(nearestRoad);
             if (label.isNotEmpty) return label;
           }
         }
@@ -1103,7 +1120,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
       // 2. Overpass: find a named road close to the exact tapped coordinates.
       try {
-        final query = '[out:json][timeout:8];way(around:45,$lat,$lon)["highway"]["name"];out tags center;';
+        final query = '[out:json][timeout:8];way(around:60,$lat,$lon)["highway"]["name"];out tags geom;';
         final uri = Uri.https('overpass-api.de', '/api/interpreter');
         final request = await client.postUrl(uri).timeout(const Duration(seconds: 8));
         request.headers.set(HttpHeaders.userAgentHeader, 'BAKE-MAPS/1.0');
@@ -1119,19 +1136,22 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           for (final item in elements.whereType<Map<String, dynamic>>()) {
             final tags = item['tags'] as Map<String, dynamic>? ?? {};
             final name = (tags['name'] ?? '').toString().trim();
-            final center = item['center'] as Map<String, dynamic>?;
-            if (name.isEmpty || center == null) continue;
-            final roadPoint = LatLng(
-              (center['lat'] as num).toDouble(),
-              (center['lon'] as num).toDouble(),
+            final geometry = item['geometry'] as List<dynamic>? ?? [];
+            if (name.isEmpty || geometry.length < 2) continue;
+            final coordinates = geometry.whereType<Map<String, dynamic>>()
+                .map((node) => <double>[
+                  (node['lon'] as num).toDouble(),
+                  (node['lat'] as num).toDouble(),
+                ]).toList();
+            final match = _nearestGeometryMatch(
+              {'type': 'LineString', 'coordinates': coordinates},
+              point,
             );
-            final distance = Geolocator.distanceBetween(
-              point.latitude, point.longitude,
-              roadPoint.latitude, roadPoint.longitude,
-            );
+            if (match == null) continue;
+            final distance = (match['distance_m'] as num).toDouble();
             if (distance < nearestDistance) {
               nearestDistance = distance;
-              nearest = tags;
+              nearest = Map<String, dynamic>.from(tags);
             }
           }
           if (nearest != null) {
