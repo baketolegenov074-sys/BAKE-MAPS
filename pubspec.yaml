@@ -8,6 +8,7 @@ environment:
   flutter: ">=3.44.0"
 
 dependencies:
+  archive: ^4.8.0
   flutter:
     sdk: flutter
   maplibre_gl: ^0.28.1
