@@ -75,12 +75,14 @@ class MainActivity : FlutterActivity() {
                         val startLon = call.argument<Double>("startLon") ?: error("Не задана начальная долгота")
                         val endLat = call.argument<Double>("endLat") ?: error("Не задана конечная широта")
                         val endLon = call.argument<Double>("endLon") ?: error("Не задана конечная долгота")
+                        val endRoadName = call.argument<String>("endRoadName")
                         val payload = withContext(Dispatchers.Default) {
                             check(compactRouter.isReady()) { "Граф дорог не загружен" }
                             val startBearing = call.argument<Double>("startBearing")?.toFloat()
                             val startSpeedKmh = call.argument<Double>("startSpeedKmh")?.toFloat() ?: 0f
                             val route = compactRouter.calculate(
                                 startLat, startLon, endLat, endLon,
+                                endRoadName = endRoadName,
                                 startBearing = startBearing,
                                 startSpeedKmh = startSpeedKmh
                             )
