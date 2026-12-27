@@ -203,7 +203,14 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
             val current = queue.poll()
             val state = current.state
             if (distances[state] != current.cost) continue
-            if (state.node == end.index) { reachedState = state; break }
+            if (state.node == end.index) {
+                val finalEdge = endSnap?.edgeIndex
+                val incoming = state.incomingEdge
+                val finalTurnAllowed = finalEdge == null || incoming < 0 ||
+                    (((incoming.toLong() shl 32) or (finalEdge.toLong() and 0xffffffffL)) !in prohibitedTurns &&
+                        (onlyTurns[incoming]?.contains(finalEdge) != false))
+                if (finalTurnAllowed) { reachedState = state; break }
+            }
             if (++visited > 2_000_000) error("Поиск маршрута превысил безопасный лимит")
             val nodeBase = nodesOffset.toInt() + state.node * 40
             val first = data.getLong(nodeBase + 24).toInt()
