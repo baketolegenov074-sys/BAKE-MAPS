@@ -214,7 +214,22 @@ class BakeOfflineGeocoder {
       [match,math.max(limit*50,1500)],
     ).map((row)=>Map<String,Object?>.from(row)).toList();
     final result=rows.map(_feature).toList();
-    final requestedHouseNumbers=rawTokens.where((v)=>RegExp(r'^\\d+[a-zа-я]?
+    final requestedHouseNumbers=rawTokens.where((v)=>RegExp(r'^[0-9]+[a-zа-я]?$').hasMatch(v)).toSet();
+    final normalizedQuery=normalize(query);
+    result.sort((a,b) {
+      final ap=a['properties'] as Map<String,dynamic>, bp=b['properties'] as Map<String,dynamic>;
+      final ah=normalize((ap['housenumber']??'').toString());
+      final bh=normalize((bp['housenumber']??'').toString());
+      final aHouse=requestedHouseNumbers.any((v)=>ah==normalize(v));
+      final bHouse=requestedHouseNumbers.any((v)=>bh==normalize(v));
+      if(aHouse!=bHouse)return aHouse?-1:1;
+      final ae=normalize((ap['display_title']??ap['name']??'').toString())==normalizedQuery;
+      final be=normalize((bp['display_title']??bp['name']??'').toString())==normalizedQuery;
+      if(ae!=be)return ae?-1:1;
+      final pri=((bp['priority'] as num?)?.toDouble()??0).compareTo((ap['priority'] as num?)?.toDouble()??0);
+      if(pri!=0)return pri;
+      return _distance(a,userLat,userLon).compareTo(_distance(b,userLat,userLon));
+    });
     final seen=<String>{}, unique=<Map<String,dynamic>>[];
     for(final feature in result) {
       final p=feature['properties'] as Map<String,dynamic>;
