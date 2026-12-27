@@ -146,9 +146,14 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
             currentSpeedKmh = 30f,
             preferredRoadName = endRoadName
         )
-        val start = if (originSnap != null) Candidate(originSnap.toNode, 0.0) else nearest(data, startLat, startLon)
+        // Both endpoints must snap to directed graph edges; never connect by straight-line nearest-node fallback.
+        val start = Candidate(requireNotNull(originSnap) {
+            "Рядом с точкой старта не найдено подходящее направленное ребро дороги"
+        }.toNode, 0.0)
         // Finish at the start-node of the directed edge; append its exact projected point below.
-        val end = if (endSnap != null) Candidate(endSnap.fromNode, 0.0) else nearest(data, endLat, endLon)
+        val end = Candidate(requireNotNull(endSnap) {
+            "Рядом с точкой назначения не найдено подходящее направленное ребро дороги"
+        }.fromNode, 0.0)
         require(start.index != end.index || endSnap != null) { "Начало и финиш находятся слишком близко" }
         val initialDistance = originSnap?.let { (it.edgeDistance * (1.0 - it.fraction)).roundToLong().coerceAtLeast(0L) } ?: 0L
 
@@ -411,41 +416,6 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         if (edgeIndex !in 0 until edgeCount) return ""
         val nameIndex = data.getInt(edgesOffset.toInt() + edgeIndex * 16 + 10)
         return names.getOrNull(nameIndex).orEmpty()
-    }
-
-    private fun nearest(data: ByteBuffer, latitude: Double, longitude: Double): Candidate {
-        require(latitude.isFinite() && longitude.isFinite() && latitude in -90.0..90.0 && longitude in -180.0..180.0) { "Неверные координаты" }
-        val y = floor((latitude + 90.0) * 100.0).toInt().coerceIn(0, 18_000)
-        val x = floor((longitude + 180.0) * 100.0).toInt().coerceIn(0, 36_000)
-        var best = Candidate(-1, Double.MAX_VALUE)
-        // Search a 25 × 25 cell window (about 25 km north/south).
-        for (dy in -12..12) for (dx in -12..12) {
-            val cy = y + dy
-            val cx = x + dx
-            if (cy !in 0..18_000 || cx !in 0..36_000) continue
-            val key = cy.toLong() * 36_001L + cx
-            var lo = 0
-            var hi = spatialCount
-            while (lo < hi) {
-                val mid = (lo + hi) ushr 1
-                val value = data.getLong(spatialOffset.toInt() + mid * 16)
-                if (value < key) lo = mid + 1 else hi = mid
-            }
-            var i = lo
-            while (i < spatialCount) {
-                val base = spatialOffset.toInt() + i * 16
-                if (data.getLong(base) != key) break
-                val index = data.getInt(base + 8)
-                val nodeBase = nodesOffset.toInt() + index * 40
-                val lat = data.getDouble(nodeBase + 8)
-                val lon = data.getDouble(nodeBase + 16)
-                val d = haversine(latitude, longitude, lat, lon)
-                if (d < best.distance) best = Candidate(index, d)
-                i++
-            }
-        }
-        check(best.index >= 0 && best.distance <= 25_000.0) { "Рядом с точкой не найдена дорога в графе" }
-        return best
     }
 
     private fun bearingBetween(startLat: Double, startLon: Double, endLat: Double, endLon: Double): Double {
