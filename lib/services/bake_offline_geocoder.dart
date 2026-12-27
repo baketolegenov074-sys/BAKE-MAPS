@@ -233,9 +233,6 @@ class BakeOfflineGeocoder {
       return await _request('reverse', {'lat': lat, 'lon': lon}) as Map<String, dynamic>?;
     }
     final db=_db; if(db==null)return null;
-    final exact=await _nearby(db,lat,lon,60,['house','poi']);
-    final match=_nearest(exact,lat,lon,60); if(match!=null)return match;
-
     final radius=250.0;
     final dLat=radius/110574.0;
     final cosLat=math.cos(lat*math.pi/180).abs().clamp(0.05,1.0);
@@ -258,7 +255,10 @@ class BakeOfflineGeocoder {
       (feature['properties'] as Map<String,dynamic>)['distance_m']=nearestDistance;
       return feature;
     }
-    return null;
+
+    // Only use an exact house/POI when no nearby road geometry was found.
+    final exact=await _nearby(db,lat,lon,60,['house','poi']);
+    return _nearest(exact,lat,lon,60);
   }
 
   Future<List<Map<String,Object?>>> _nearby(sqlite.Database db,double lat,double lon,double radius,List<String> types) async {
