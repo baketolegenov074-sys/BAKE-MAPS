@@ -1,0 +1,261 @@
+name: BAKE MAPS - Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - restrictions-x1
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bake-maps-restrictions-x1-android
+  cancel-in-progress: false
+
+jobs:
+  android:
+    name: Build BAKE MAPS APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout development branch
+        uses: actions/checkout@v4
+        with:
+          ref: restrictions-x1
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.44.0"
+          channel: stable
+          cache: true
+
+      - name: Generate Android platform project
+        run: |
+          flutter create --platforms=android --project-name bake_maps --org com.bakemaps .
+          rm -f test/widget_test.dart
+
+      - name: Set single-task launch mode for the main Android activity
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          path = Path('android/app/src/main/AndroidManifest.xml')
+          content = path.read_text()
+          pattern = re.compile(r'<activity\b(?=[^>]*android:name="[^"]*MainActivity")[^>]*>', re.DOTALL)
+          match = pattern.search(content)
+          if not match:
+              raise SystemExit('MainActivity declaration not found in AndroidManifest.xml')
+          activity = match.group(0)
+          if re.search(r'android:launchMode="[^"]+"', activity):
+              updated = re.sub(r'android:launchMode="[^"]+"', 'android:launchMode="singleTask"', activity)
+          else:
+              updated = activity[:-1] + ' android:launchMode="singleTask">'
+          path.write_text(content[:match.start()] + updated + content[match.end():])
+          PY
+
+      - name: Configure BAKE MAPS ADMIN Android target
+        run: |
+          mkdir -p android/app/src/main/kotlin/com/bakemaps/bake_maps
+          cp tools/admin_android/MainActivity.kt android/app/src/main/kotlin/com/bakemaps/bake_maps/MainActivity.kt
+          cp tools/admin_android/CompactGraphRouter.kt android/app/src/main/kotlin/com/bakemaps/bake_maps/CompactGraphRouter.kt
+          cp tools/admin_android/SharedEditsProvider.kt android/app/src/main/kotlin/com/bakemaps/bake_maps/SharedEditsProvider.kt
+          cp tools/admin_android/PmtilesSafRangeServer.kt android/app/src/main/kotlin/com/bakemaps/bake_maps/PmtilesSafRangeServer.kt
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android/app/build.gradle.kts')
+          s = p.read_text()
+          dep_marker = 'dependencies {'
+          dependencies = [
+              '    implementation("androidx.documentfile:documentfile:1.0.1")',
+              '    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")',
+          ]
+          for dependency in dependencies:
+              artifact = dependency.split('"')[1]
+              if artifact not in s:
+                  if dep_marker in s:
+                      s = s.replace(dep_marker, dep_marker + '\n' + dependency, 1)
+                  else:
+                      s += '\n\ndependencies {\n' + dependency + '\n}\n'
+          marker = '    defaultConfig {'
+          features = "\n".join([
+              '    buildFeatures {',
+              '        resValues = true',
+              '    }',
+              ''
+          ])
+          if 'resValues = true' not in s:
+              if marker not in s: raise SystemExit('defaultConfig block not found for buildFeatures')
+              s = s.replace(marker, features + marker, 1)
+          flavor = "\n".join([
+              '    flavorDimensions += "edition"',
+              '    productFlavors {',
+              '        create("standard") {',
+              '            dimension = "edition"',
+              '        }',
+              '        create("admin") {',
+              '            dimension = "edition"',
+              '            applicationIdSuffix = ".admin"',
+              '            versionNameSuffix = "-admin"',
+              '            resValue("string", "app_name", "АДМИН")',
+              '        }',
+              '    }',
+              ''
+          ])
+          if 'create("admin")' not in s:
+              if marker not in s: raise SystemExit('defaultConfig block not found')
+              s = s.replace(marker, flavor + marker, 1)
+              p.write_text(s)
+          PY
+
+      - name: Register ADMIN shared-edits provider
+        run: |
+          mkdir -p android/app/src/admin
+          cat > android/app/src/admin/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application>
+                  <provider
+                      android:name="com.bakemaps.bake_maps.SharedEditsProvider"
+                      android:authorities="com.bakemaps.bake_maps.admin.shared-edits"
+                      android:exported="true"
+                      android:grantUriPermissions="false" />
+              </application>
+          </manifest>
+          EOF
+
+      - name: Add Android network and location permissions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('android/app/src/main/AndroidManifest.xml')
+          content = path.read_text()
+          marker = '<application'
+          permissions = [
+              'android.permission.INTERNET',
+              'android.permission.ACCESS_COARSE_LOCATION',
+              'android.permission.ACCESS_FINE_LOCATION',
+          ]
+          for permission in permissions:
+              if permission not in content:
+                  content = content.replace(
+                      marker,
+                      f'    <uses-permission android:name="{permission}" />' + chr(10) + '    ' + marker,
+                      1,
+                  )
+          # The PMTiles bridge listens only on 127.0.0.1. Android blocks its
+          # local HTTP range requests unless cleartext traffic is permitted.
+          if 'android:usesCleartextTraffic=' not in content:
+              content = content.replace(
+                  marker,
+                  '<application android:usesCleartextTraffic="true"',
+                  1,
+              )
+          path.write_text(content)
+          PY
+
+      - name: Allow standard app to find the ADMIN shared-edits provider
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('android/app/src/main/AndroidManifest.xml')
+          content = path.read_text()
+          marker = '<application'
+          queries = '    <queries>\n        <provider android:authorities="com.bakemaps.bake_maps.admin.shared-edits" />\n    </queries>\n    '
+          if 'com.bakemaps.bake_maps.admin.shared-edits' not in content:
+              if marker not in content:
+                  raise SystemExit('application tag not found in AndroidManifest.xml')
+              content = content.replace(marker, queries + marker, 1)
+              path.write_text(content)
+          PY
+
+      - name: Install Android NDK with retry
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          NDK_VERSION="28.2.13676358"
+          for attempt in 1 2 3 4; do
+            echo "Installing NDK $NDK_VERSION (attempt $attempt/4)"
+            if (set +o pipefail; yes | "$SDKMANAGER" --install "ndk;$NDK_VERSION"); then
+              echo "NDK $NDK_VERSION installed"
+              exit 0
+            fi
+
+            echo "NDK download failed; cleaning incomplete package before retry"
+            rm -rf "$ANDROID_HOME/ndk/$NDK_VERSION" "$ANDROID_HOME/.temp"
+            if [ "$attempt" -lt 4 ]; then
+              sleep $((attempt * 20))
+            fi
+          done
+          echo "NDK installation failed after 4 attempts"
+          exit 1
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate BAKE MAPS launcher icons
+        run: |
+          python3 -m pip install --disable-pip-version-check cairosvg
+          python3 -c "import cairosvg; cairosvg.svg2png(url='assets/branding/bake-maps-app-icon.svg', write_to='assets/branding/bake-maps-app-icon.png', output_width=1024, output_height=1024)"
+          dart run flutter_launcher_icons
+          # Give the ADMIN flavor its own unmistakable launcher icon.
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw, ImageFont
+          root = Path('android/app/src/admin/res')
+          sizes = {'mdpi':48,'hdpi':72,'xhdpi':96,'xxhdpi':144,'xxxhdpi':192}
+          def font(size):
+              for candidate in ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf']:
+                  if Path(candidate).exists(): return ImageFont.truetype(candidate,size)
+              return ImageFont.load_default()
+          for density, size in sizes.items():
+              d = root / f'mipmap-{density}'
+              d.mkdir(parents=True, exist_ok=True)
+              im = Image.new('RGBA',(size,size),(16,18,22,255))
+              draw = ImageDraw.Draw(im)
+              margin = int(size*.08)
+              draw.rounded_rectangle((margin,margin,size-margin,size-margin),radius=int(size*.19),fill=(242,201,76,255),outline=(255,255,255,255),width=max(1,size//32))
+              f = font(max(8,int(size*.19)))
+              label = 'АДМИН'
+              box = draw.textbbox((0,0),label,font=f)
+              tw,th=box[2]-box[0],box[3]-box[1]
+              draw.text(((size-tw)/2,(size-th)/2-box[1]),label,font=f,fill=(16,18,22,255))
+              im.save(d/'ic_launcher.png')
+          # Adaptive icon foreground for Android 8+.
+          fgdir=root/'mipmap-xxxhdpi'; fgdir.mkdir(parents=True,exist_ok=True)
+          fg=Image.new('RGBA',(432,432),(0,0,0,0)); d=ImageDraw.Draw(fg)
+          d.rounded_rectangle((34,34,398,398),radius=76,fill=(242,201,76,255),outline=(255,255,255,255),width=10)
+          f=font(72); label='АДМИН'; box=d.textbbox((0,0),label,font=f); tw,th=box[2]-box[0],box[3]-box[1]
+          d.text(((432-tw)/2,(432-th)/2-box[1]),label,font=f,fill=(16,18,22,255)); fg.save(fgdir/'ic_launcher_foreground.png')
+          anydpi=root/'mipmap-anydpi-v26'; anydpi.mkdir(parents=True,exist_ok=True)
+          (anydpi/'ic_launcher.xml').write_text('''<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/ic_launcher_background"/><foreground android:drawable="@mipmap/ic_launcher_foreground"/></adaptive-icon>''')
+          values=root/'values'; values.mkdir(parents=True,exist_ok=True)
+          (values/'colors.xml').write_text('''<resources><color name="ic_launcher_background">#101216</color></resources>''')
+          PY
+
+      - name: Analyze Flutter project
+        run: flutter analyze --no-fatal-infos
+
+      - name: Build release APK
+        run: flutter build apk --release --flavor standard
+
+      - name: Build BAKE MAPS ADMIN APK
+        run: flutter build apk --release --flavor admin -t lib/admin_main.dart
+
+      - name: Upload BAKE MAPS APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bake-maps-android-apk
+          path: build/app/outputs/flutter-apk/app-standard-release.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload BAKE MAPS ADMIN APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bake-maps-admin-android-apk
+          path: build/app/outputs/flutter-apk/app-admin-release.apk
+          if-no-files-found: error
+          retention-days: 7
+

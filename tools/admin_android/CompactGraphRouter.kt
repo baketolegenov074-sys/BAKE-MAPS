@@ -139,13 +139,15 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
             currentSpeedKmh = maxOf(startSpeedKmh, 30f),
             enforceDirection = true
         )
-        // Prefer the directed approach that generally leads from the start toward the destination.
-        // This keeps the existing BAKEIDX1 graph and avoids snapping to the opposite carriageway when both sides are equally close.
+        // Destination matching is geometric: choose the physically nearest carriageway.
+        // Do not bias the destination by the overall A→B bearing; route search below
+        // must reach the selected directed edge's from-node through graph connectivity.
         val endSnap = snapToRoad(
             endLat, endLon, 180.0,
-            bearing = routeBearing,
-            currentSpeedKmh = 30f,
-            preferredRoadName = endRoadName
+            bearing = null,
+            currentSpeedKmh = 0f,
+            preferredRoadName = endRoadName,
+            enforceDirection = false
         )
         // Both endpoints must snap to directed graph edges; never connect by straight-line nearest-node fallback.
         val start = Candidate(requireNotNull(originSnap) {
