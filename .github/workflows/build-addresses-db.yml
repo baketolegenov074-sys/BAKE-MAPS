@@ -98,12 +98,26 @@ jobs:
           python3 -m pip install --disable-pip-version-check --upgrade pip
           python3 -m pip install --disable-pip-version-check osmium
 
-      - name: Build, compress and validate addresses.db
+      - name: Build addresses.db
         run: |
+          set -Eeuo pipefail
           python3 tools/build_addresses_db.py "$OSM_INPUT" --output addresses.db
           test -s addresses.db
-          gzip -9 -c addresses.db > addresses.db.gz
+          echo "DATABASE_BUILD_COMPLETE"
+          ls -lh addresses.db
+
+      - name: Compress addresses.db (fast)
+        run: |
+          set -Eeuo pipefail
+          echo "FAST_COMPRESSION_STARTED"
+          gzip -1 -c addresses.db > addresses.db.gz
           test -s addresses.db.gz
+          echo "FAST_COMPRESSION_COMPLETE"
+          ls -lh addresses.db.gz
+
+      - name: Validate addresses.db
+        run: |
+          set -Eeuo pipefail
           python3 - <<'PY'
           import gzip
           import json
