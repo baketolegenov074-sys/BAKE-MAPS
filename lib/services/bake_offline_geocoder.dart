@@ -193,7 +193,8 @@ class BakeOfflineGeocoder {
       return (result as List?)?.cast<Map<String, dynamic>>() ?? [];
     }
     final db=_db; if(db==null)return [];
-    final rawTokens=RegExp(r'[\\w]+', unicode:true).allMatches(query.toLowerCase()).map((m)=>m.group(0)!).toList();
+    const generic={'мкр','мкрн','микрорайон','ул','улица','пр','проспект','дом','д'};
+    final rawTokens=RegExp(r'[\\w]+', unicode:true).allMatches(query.toLowerCase()).map((m)=>m.group(0)!).where((raw)=>!generic.contains(normalize(raw))).toList();
     if(rawTokens.isEmpty)return [];
     final groups=<String>[];
     for(final raw in rawTokens) {
@@ -204,7 +205,7 @@ class BakeOfflineGeocoder {
     if(groups.isEmpty)return [];
     final match=groups.join(' AND ');
     final rows=db.select(
-      'SELECT p.* FROM places_fts f JOIN places p ON p.id=f.rowid WHERE places_fts MATCH ? ORDER BY p.importance DESC LIMIT ?',
+      'SELECT p.* FROM places_fts JOIN places p ON p.id=places_fts.rowid WHERE places_fts MATCH ? ORDER BY p.importance DESC LIMIT ?',
       [match,math.max(limit*20,500)],
     ).map((row)=>Map<String,Object?>.from(row)).toList();
     final result=rows.map(_feature).toList();
