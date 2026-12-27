@@ -833,9 +833,163 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         .join(', ');
   }
 
+  Map<String, dynamic>? _nearestGeometryMatch(dynamic geometry, LatLng point) {
+    if (geometry is! Map) return null;
+    final type = geometry['type']?.toString() ?? '';
+    final coordinates = geometry['coordinates'];
+    final longitudeScale = 111320.0 *
+        math.cos(point.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
+    const latitudeScale = 110540.0;
+    var bestDistance = double.infinity;
+    List<double>? bestCoordinates;
+
+    bool isPosition(dynamic value) =>
+        value is List && value.length >= 2 && value[0] is num && value[1] is num;
+
+    List<List<double>> positions(dynamic value) {
+      if (value is! List) return [];
+      return value.where(isPosition).map((item) => <double>[
+        (item[0] as num).toDouble(),
+        (item[1] as num).toDouble(),
+      ]).toList();
+    }
+
+    void considerPoint(dynamic value) {
+      if (!isPosition(value)) return;
+      final longitude = (value[0] as num).toDouble();
+      final latitude = (value[1] as num).toDouble();
+      final dx = (longitude - point.longitude) * longitudeScale;
+      final dy = (latitude - point.latitude) * latitudeScale;
+      final distance = math.sqrt(dx * dx + dy * dy);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestCoordinates = [longitude, latitude];
+      }
+    }
+
+    void considerLine(dynamic value) {
+      final line = positions(value);
+      if (line.isEmpty) return;
+      if (line.length == 1) {
+        considerPoint(line.first);
+        return;
+      }
+      for (var i = 0; i < line.length - 1; i++) {
+        final a = line[i];
+        final b = line[i + 1];
+        final ax = (a[0] - point.longitude) * longitudeScale;
+        final ay = (a[1] - point.latitude) * latitudeScale;
+        final bx = (b[0] - point.longitude) * longitudeScale;
+        final by = (b[1] - point.latitude) * latitudeScale;
+        final dx = bx - ax;
+        final dy = by - ay;
+        final lengthSquared = dx * dx + dy * dy;
+        final t = lengthSquared < 0.0001
+            ? 0.0
+            : (-(ax * dx + ay * dy) / lengthSquared).clamp(0.0, 1.0);
+        final projectedX = ax + t * dx;
+        final projectedY = ay + t * dy;
+        final distance = math.sqrt(
+          projectedX * projectedX + projectedY * projectedY,
+        );
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          bestCoordinates = [
+            point.longitude + projectedX / longitudeScale,
+            point.latitude + projectedY / latitudeScale,
+          ];
+        }
+      }
+    }
+
+    bool pointInsideRing(List<List<double>> ring) {
+      if (ring.length < 3) return false;
+      var inside = false;
+      for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        final xi = ring[i][0], yi = ring[i][1];
+        final xj = ring[j][0], yj = ring[j][1];
+        if (((yi > point.latitude) != (yj > point.latitude)) &&
+            point.longitude < (xj - xi) * (point.latitude - yi) / (yj - yi) + xi) {
+          inside = !inside;
+        }
+      }
+      return inside;
+    }
+
+    void considerPolygon(dynamic value) {
+      if (value is! List || value.isEmpty) return;
+      final rings = value.whereType<List>().map(positions)
+          .where((ring) => ring.length >= 2).toList();
+      if (rings.isEmpty) return;
+      for (final ring in rings) {
+        considerLine(ring);
+      }
+      final insideOuter = pointInsideRing(rings.first);
+      final insideHole = rings.skip(1).any(pointInsideRing);
+      if (insideOuter && !insideHole) {
+        bestDistance = 0;
+        bestCoordinates = [point.longitude, point.latitude];
+      }
+    }
+
+    switch (type) {
+      case 'Point':
+        considerPoint(coordinates);
+        break;
+      case 'MultiPoint':
+        if (coordinates is List) {
+          for (final item in coordinates) {
+            considerPoint(item);
+          }
+        }
+        break;
+      case 'LineString':
+        considerLine(coordinates);
+        break;
+      case 'MultiLineString':
+        if (coordinates is List) {
+          for (final line in coordinates) {
+            considerLine(line);
+          }
+        }
+        break;
+      case 'Polygon':
+        considerPolygon(coordinates);
+        break;
+      case 'MultiPolygon':
+        if (coordinates is List) {
+          for (final polygon in coordinates) {
+            considerPolygon(polygon);
+          }
+        }
+        break;
+      case 'GeometryCollection':
+        final geometries = geometry['geometries'];
+        if (geometries is List) {
+          for (final child in geometries) {
+            final match = _nearestGeometryMatch(child, point);
+            final distance = (match?['distance_m'] as num?)?.toDouble() ??
+                double.infinity;
+            if (distance < bestDistance) {
+              bestDistance = distance;
+              bestCoordinates = (match?['coordinates'] as List?)?.cast<double>();
+            }
+          }
+        }
+        break;
+    }
+
+    if (bestCoordinates == null || !bestDistance.isFinite) return null;
+    return {
+      'distance_m': bestDistance,
+      'coordinates': bestCoordinates,
+    };
+  }
+
   Map<String, dynamic>? _localAddressAtPoint(LatLng point, {required bool exactOnly}) {
     Map<String, dynamic>? nearest;
     var nearestDistance = exactOnly ? 60.0 : 250.0;
+    var nearestPriority = -1;
     final candidates = <Map<String, dynamic>>[..._sharedFeatures, ..._bundledGeocoderFeatures];
     for (final feature in candidates) {
       final properties = feature['properties'];
@@ -850,18 +1004,24 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       final isFallback = const {'street', 'road', 'suburb', 'neighbourhood', 'neighborhood', 'quarter'}
           .contains(kind) || properties['highway'] != null;
       if (exactOnly ? !isExact : (!isFallback || isExact)) continue;
-      final coordinates = _searchPointForGeometry(feature['geometry']);
-      if (coordinates == null) continue;
-      final distance = Geolocator.distanceBetween(
-        point.latitude, point.longitude, coordinates[1], coordinates[0],
-      );
-      if (distance > nearestDistance) continue;
+
+      final match = _nearestGeometryMatch(feature['geometry'], point);
+      if (match == null) continue;
+      final coordinates = (match['coordinates'] as List).cast<double>();
+      final distance = (match['distance_m'] as num).toDouble();
+      final isRoad = kind == 'street' || kind == 'road' || properties['highway'] != null;
+      final priority = exactOnly ? 1 : (isRoad ? 1 : 0);
+      if (priority < nearestPriority ||
+          (priority == nearestPriority && distance > nearestDistance)) continue;
+
       final localProperties = Map<String, dynamic>.from(properties);
       localProperties['name'] ??= localProperties['name:ru'] ?? localProperties['name:kk'];
       localProperties['housenumber'] ??= localProperties['number'] ?? localProperties['house_number'];
+      localProperties['distance_m'] = distance;
       localProperties['local'] = true;
       localProperties['source'] ??= 'BAKE ADMIN / GeoJSON';
       if (_tappedStreetLabel(localProperties).isEmpty) continue;
+      nearestPriority = priority;
       nearestDistance = distance;
       nearest = {
         'type': 'Feature',
@@ -890,7 +1050,26 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     }
     final localFallback = _localAddressAtPoint(point, exactOnly: false);
     if (localFallback != null) {
-      return _tappedStreetLabel(localFallback['properties'] as Map<String, dynamic>);
+      final localProperties = localFallback['properties'] as Map<String, dynamic>;
+      final localKind = (localProperties['kind'] ?? localProperties['class'] ?? '')
+          .toString().toLowerCase();
+      final localIsArea = const {
+        'suburb', 'neighbourhood', 'neighborhood', 'quarter',
+      }.contains(localKind);
+      if (offline != null) {
+        final offlineProperties = offline['properties'] as Map<String, dynamic>;
+        final offlineKind = (offlineProperties['kind'] ?? '').toString().toLowerCase();
+        final offlineIsStreet = offlineKind == 'street' || offlineKind == 'road';
+        final localDistance = (localProperties['distance_m'] as num?)?.toDouble() ??
+            double.infinity;
+        final offlineDistance = (offlineProperties['distance_m'] as num?)?.toDouble() ??
+            double.infinity;
+        if (offlineIsStreet && (localIsArea || offlineDistance <= localDistance)) {
+          final offlineLabel = _tappedStreetLabel(offlineProperties);
+          if (offlineLabel.isNotEmpty) return offlineLabel;
+        }
+      }
+      return _tappedStreetLabel(localProperties);
     }
     if (offline != null) {
       return _tappedStreetLabel(offline['properties'] as Map<String, dynamic>);
