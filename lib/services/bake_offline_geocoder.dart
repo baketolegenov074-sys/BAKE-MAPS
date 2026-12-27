@@ -35,6 +35,13 @@ class BakeOfflineGeocoder {
   Future<void> _initializeWorker([String? preferredPath]) async {
     await applyWorkaroundToOpenSqlite3OnOldAndroidVersions();
     String? databasePath = preferredPath;
+    // Prefer the database explicitly imported by the user into this app.
+    // ADMIN's shared copy is only a fallback when no private database exists.
+    if (databasePath == null) {
+      final docs = await getApplicationDocumentsDirectory();
+      final file = File(p.join(docs.path, 'BAKE_MAPS', 'addresses.db'));
+      if (await file.exists() && await file.length() > 100) databasePath = file.path;
+    }
     if (databasePath == null) {
       try {
         final sharedPath = await _sharedChannel.invokeMethod<String>('copySharedAddressDbToCache');
@@ -45,13 +52,8 @@ class BakeOfflineGeocoder {
           }
         }
       } catch (_) {
-        // Fall back to the private imported database.
+        // No shared database; offline geocoder remains unavailable until imported.
       }
-    }
-    if (databasePath == null) {
-      final docs = await getApplicationDocumentsDirectory();
-      final file = File(p.join(docs.path, 'BAKE_MAPS', 'addresses.db'));
-      if (await file.exists() && await file.length() > 0) databasePath = file.path;
     }
     if (databasePath == null) return;
 
