@@ -164,14 +164,7 @@ class BakeOfflineGeocoder {
   }
   void _open(String path) {
     final db = sqlite.sqlite3.open(path, mode: sqlite.OpenMode.readOnly);
-    final rows = db.select(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('places','place_tokens','place_grid')",
-    );
-    final names = rows.map((row) => row['name']).toSet();
-    if (!names.contains('places') || !names.contains('place_tokens') || !names.contains('place_grid')) {
-      db.dispose();
-      throw const FormatException('Не найдена полная схема Bake Geocoder.');
-    }
+    _validateBakeGeocoderSchema(db);
     _db = db;
   }
 
@@ -200,45 +193,36 @@ class BakeOfflineGeocoder {
       return (result as List?)?.cast<Map<String, dynamic>>() ?? [];
     }
     final db=_db; if(db==null)return [];
-    final normalized=normalize(query);
-    final tokens=normalized.split(' ').where((v)=>v.isNotEmpty).toList();
-    if(tokens.isEmpty)return [];
-    List<Map<String,Object?>> rows=[];
-    try {
-      final match=tokens.map((t)=>'"$t"*').join(' AND ');
-      rows=db.select('SELECT p.* FROM places_fts JOIN places p ON p.id=places_fts.rowid WHERE places_fts MATCH ? ORDER BY p.priority DESC LIMIT ?',
-        [match,limit*3]).map((row)=>Map<String,Object?>.from(row)).toList();
-    } catch (_) {
-      // The B-tree token table remains available if the FTS module is absent.
-      final conditions=<String>[]; final args=<Object?>[];
-      for(final token in tokens) {
-        conditions.add('EXISTS (SELECT 1 FROM place_tokens t WHERE t.place_id=p.id AND t.token >= ? AND t.token < ?)');
-        args..add(token)..add(token+'\uffff');
-      }
-      args.add(limit*3);
-      rows=db.select('SELECT p.* FROM places p WHERE '+conditions.join(' AND ')+' ORDER BY p.priority DESC LIMIT ?',args)
-        .map((row)=>Map<String,Object?>.from(row)).toList();
+    final rawTokens=RegExp(r'[\\w]+', unicode:true).allMatches(query.toLowerCase()).map((m)=>m.group(0)!).toList();
+    if(rawTokens.isEmpty)return [];
+    final groups=<String>[];
+    for(final raw in rawTokens) {
+      final variants=<String>{raw, ...normalize(raw).split(' ')}..removeWhere((v)=>v.isEmpty);
+      if(variants.isEmpty)continue;
+      groups.add('('+variants.map((v)=>'"'+v.replaceAll('"','""')+'"*').join(' OR ')+')');
     }
+    if(groups.isEmpty)return [];
+    final match=groups.join(' AND ');
+    final rows=db.select(
+      'SELECT p.* FROM places_fts f JOIN places p ON p.id=f.rowid WHERE places_fts MATCH ? ORDER BY p.importance DESC LIMIT ?',
+      [match,math.max(limit*20,500)],
+    ).map((row)=>Map<String,Object?>.from(row)).toList();
     final result=rows.map(_feature).toList();
     result.sort((a,b) {
       final ap=a['properties'] as Map<String,dynamic>, bp=b['properties'] as Map<String,dynamic>;
-      final ae=normalize((ap['display_title']??ap['name']??'').toString())==normalized;
-      final be=normalize((bp['display_title']??bp['name']??'').toString())==normalized;
+      final ae=normalize((ap['display_title']??ap['name']??'').toString())==normalize(query);
+      final be=normalize((bp['display_title']??bp['name']??'').toString())==normalize(query);
       if(ae!=be)return ae?-1:1;
-      final pri=((bp['priority'] as num?)?.toInt()??0).compareTo((ap['priority'] as num?)?.toInt()??0);
+      final pri=((bp['priority'] as num?)?.toDouble()??0).compareTo((ap['priority'] as num?)?.toDouble()??0);
       if(pri!=0)return pri;
       return _distance(a,userLat,userLon).compareTo(_distance(b,userLat,userLon));
     });
-    final seen = <String>{};
-    final unique = <Map<String,dynamic>>[];
-    for (final feature in result) {
-      final properties = feature['properties'] as Map<String,dynamic>;
-      final key = [
-        properties['kind'], properties['display_title'], properties['city'],
-        properties['district'], properties['housenumber'],
-      ].join('|').toLowerCase();
-      if (seen.add(key)) unique.add(feature);
-      if (unique.length >= limit) break;
+    final seen=<String>{}, unique=<Map<String,dynamic>>[];
+    for(final feature in result) {
+      final p=feature['properties'] as Map<String,dynamic>;
+      final key=[p['kind'],p['display_title'],p['city'],p['district'],p['housenumber']].join('|').toLowerCase();
+      if(seen.add(key))unique.add(feature);
+      if(unique.length>=limit)break;
     }
     return unique;
   }
@@ -251,56 +235,101 @@ class BakeOfflineGeocoder {
     final db=_db; if(db==null)return null;
     final exact=await _nearby(db,lat,lon,60,['house','poi']);
     final match=_nearest(exact,lat,lon,60); if(match!=null)return match;
-    final fallback=await _nearby(db,lat,lon,250,['street','suburb','place']);
-    return _nearest(fallback,lat,lon,250);
+
+    final radius=250.0;
+    final dLat=radius/110574.0;
+    final cosLat=math.cos(lat*math.pi/180).abs().clamp(0.05,1.0);
+    final dLon=radius/(111320*cosLat);
+    final roads=db.select(
+      "SELECT * FROM roads WHERE TRIM(name)<>'' AND min_lat<=? AND max_lat>=? AND min_lon<=? AND max_lon>=?",
+      [lat+dLat,lat-dLat,lon+dLon,lon-dLon],
+    ).map((row)=>Map<String,Object?>.from(row)).toList();
+    Map<String,Object?>? nearestRoad;
+    var nearestDistance=radius;
+    for(final road in roads) {
+      final distance=_rowDistance(road,lat,lon);
+      if(distance<=nearestDistance){nearestDistance=distance;nearestRoad=road;}
+    }
+    if(nearestRoad!=null) {
+      final road=Map<String,Object?>.from(nearestRoad);
+      road['kind']='street'; road['lat']=lat; road['lon']=lon;
+      road['address']=road['name']; road['street']=road['name'];
+      final feature=_feature(road);
+      (feature['properties'] as Map<String,dynamic>)['distance_m']=nearestDistance;
+      return feature;
+    }
+    return null;
   }
 
   Future<List<Map<String,Object?>>> _nearby(sqlite.Database db,double lat,double lon,double radius,List<String> types) async {
-    final dLat=radius/110540, cosLat=math.cos(lat*math.pi/180).abs().clamp(0.05,1.0), dLon=radius/(111320*cosLat);
-    final minLat=((lat-dLat)/_cell).floor(), maxLat=((lat+dLat)/_cell).floor();
-    final minLon=((lon-dLon)/_cell).floor(), maxLon=((lon+dLon)/_cell).floor();
-    final marks=List.filled(types.length,'?').join(',');
-    return db.select('SELECT DISTINCT p.* FROM place_grid g JOIN places p ON p.id=g.place_id WHERE g.lat_cell BETWEEN ? AND ? AND g.lon_cell BETWEEN ? AND ? AND p.type IN ($marks)',
-      [minLat,maxLat,minLon,maxLon,...types]).map((row)=>Map<String,Object?>.from(row)).toList();
+    final dLat=radius/110540.0;
+    final cosLat=math.cos(lat*math.pi/180).abs().clamp(0.05,1.0);
+    final dLon=radius/(111320.0*cosLat);
+    final minLat=((lat-dLat+90)*100).floor(), maxLat=((lat+dLat+90)*100).floor();
+    final minLon=((lon-dLon+180)*100).floor(), maxLon=((lon+dLon+180)*100).floor();
+    final cells=<int>[];
+    for(var y=minLat;y<=maxLat;y++) {
+      for(var x=minLon;x<=maxLon;x++) cells.add(y*100000+x);
+    }
+    final cellMarks=List.filled(cells.length,'?').join(',');
+    final typeMarks=List.filled(types.length,'?').join(',');
+    return db.select(
+      'SELECT DISTINCT p.* FROM place_grid g JOIN places p ON p.id=g.place_id WHERE g.cell_id IN ($cellMarks) AND p.kind IN ($typeMarks)',
+      [...cells,...types],
+    ).map((row)=>Map<String,Object?>.from(row)).toList();
   }
 
   Map<String,dynamic>? _nearest(List<Map<String,Object?>> rows,double lat,double lon,double radius) {
     Map<String,dynamic>? best; var bestD=radius;
-    for(final row in rows) { final d=_rowDistance(row,lat,lon); if(d<=bestD){bestD=d;best=_feature(row);} }
+    for(final row in rows) {
+      final d=_rowDistance(row,lat,lon);
+      if(d<=bestD){bestD=d;best=_feature(row);}
+    }
     if(best!=null)(best['properties'] as Map<String,dynamic>)['distance_m']=bestD;
     return best;
   }
 
   Map<String,dynamic> _feature(Map<String,Object?> row) {
-    final kind=row['type']?.toString()??'address', title=row['display_title']?.toString()??row['name']?.toString()??'';
+    final kind=row['kind']?.toString()??'address';
+    final title=(row['name']?.toString().trim().isNotEmpty==true)
+      ? row['name'].toString()
+      : (row['name_ru']?.toString().trim().isNotEmpty==true)
+        ? row['name_ru'].toString()
+        : (row['name_kk']?.toString()??'');
+    final street=row['street']?.toString()??'';
+    final house=row['house_number']?.toString()??'';
+    final district=row['district']?.toString()??'';
+    final city=row['city']?.toString()??'';
+    final address=row['address']?.toString()??'';
+    final lat=(row['lat'] as num?)?.toDouble()??0.0;
+    final lon=(row['lon'] as num?)?.toDouble()??0.0;
+    final importance=(row['importance'] as num?)?.toDouble()??0.0;
     return {'type':'Feature','properties':{
-      'name':title,'display_title':title,'street':row['street'],'housenumber':row['housenumber'],
-      'district':row['district'],'city':row['city'],'subtitle':row['subtitle'],'kind':kind,
-      'priority':row['priority'],'local':true,'source':'Bake Geocoder'
-    },'geometry':{'type':'Point','coordinates':[row['lon'],row['lat']]}};
+      'name':title,'display_title':title,'street':street,'housenumber':house,
+      'district':district,'city':city,'subtitle':[district,city].where((v)=>v.isNotEmpty).join(', '),
+      'address':address,'kind':kind,'priority':importance,'local':true,'source':'Bake Geocoder'
+    },'geometry':{'type':'Point','coordinates':[lon,lat]}};
   }
 
   double _rowDistance(Map<String,Object?> row,double lat,double lon) {
-    final raw=row['geometry_json']?.toString();
+    final raw=row['geometry']?.toString()??row['geometry_json']?.toString();
     if(raw!=null&&raw.isNotEmpty)try {
       final pts=(jsonDecode(raw) as List).whereType<List>().where((v)=>v.length>=2&&v[0] is num&&v[1] is num)
         .map((v)=>[(v[0] as num).toDouble(),(v[1] as num).toDouble()]).toList();
       if(pts.length>=2) {
-        if (row['type'] == 'suburb' || row['type'] == 'place') {
-          var inside = false;
-          for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-            final xi = pts[i][0], yi = pts[i][1];
-            final xj = pts[j][0], yj = pts[j][1];
-            if (((yi > lat) != (yj > lat)) &&
-                lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) {
-              inside = !inside;
-            }
+        if(row['kind']=='suburb'||row['kind']=='place') {
+          var inside=false;
+          for(var i=0,j=pts.length-1;i<pts.length;j=i++) {
+            final xi=pts[i][0],yi=pts[i][1],xj=pts[j][0],yj=pts[j][1];
+            if(((yi>lat)!=(yj>lat))&&lon<(xj-xi)*(lat-yi)/(yj-yi)+xi)inside=!inside;
           }
-          if (inside) return 0;
+          if(inside)return 0;
         }
-        final sx=111320*math.cos(lat*math.pi/180); const sy=110540.0; var best=double.infinity;
-        for(var i=0;i<pts.length-1;i++){
-          final ax=(pts[i][0]-lon)*sx, ay=(pts[i][1]-lat)*sy, bx=(pts[i+1][0]-lon)*sx, by=(pts[i+1][1]-lat)*sy;
+        final sx=111320*math.cos(lat*math.pi/180); const sy=110540.0;
+        var best=double.infinity;
+        for(var i=0;i<pts.length-1;i++) {
+          final ax=(pts[i][0]-lon)*sx, ay=(pts[i][1]-lat)*sy;
+          final bx=(pts[i+1][0]-lon)*sx, by=(pts[i+1][1]-lat)*sy;
           final dx=bx-ax,dy=by-ay,len=dx*dx+dy*dy;
           final t=len<0.0001?0.0:(-(ax*dx+ay*dy)/len).clamp(0.0,1.0);
           best=math.min(best,math.sqrt(math.pow(ax+t*dx,2)+math.pow(ay+t*dy,2))).toDouble();
@@ -308,7 +337,10 @@ class BakeOfflineGeocoder {
         return best;
       }
     } catch (_) {}
-    return _distanceBetween(lat, lon, (row['lat'] as num).toDouble(), (row['lon'] as num).toDouble());
+    final rowLat=(row['lat'] as num?)?.toDouble();
+    final rowLon=(row['lon'] as num?)?.toDouble();
+    if(rowLat==null||rowLon==null)return double.infinity;
+    return _distanceBetween(lat,lon,rowLat,rowLon);
   }
 
   double _distanceBetween(double lat1, double lon1, double lat2, double lon2) {
@@ -342,16 +374,32 @@ class BakeOfflineGeocoder {
 }
 
 
+
+void _validateBakeGeocoderSchema(sqlite.Database db) {
+  final tables=db.select("SELECT name FROM sqlite_master WHERE type='table'").map((r)=>r['name'].toString()).toSet();
+  const required={'places','places_fts','roads','districts','place_grid'};
+  if(!tables.containsAll(required)) throw const FormatException('Не найдена полная схема Bake Geocoder (places/FTS/roads/districts/place_grid).');
+  final columns=<String,Set<String>>{};
+  for(final table in ['places','roads','place_grid']) {
+    columns[table]=db.select('PRAGMA table_info($table)').map((r)=>r['name'].toString()).toSet();
+  }
+  const expected={
+    'places':{'id','kind','name','name_ru','name_kk','address','house_number','street','district','city','lat','lon','importance'},
+    'roads':{'name','geometry','min_lat','max_lat','min_lon','max_lon'},
+    'place_grid':{'cell_id','place_id'},
+  };
+  for(final entry in expected.entries) {
+    if(!columns[entry.key]!.containsAll(entry.value)) {
+      throw FormatException('Несовместимая схема таблицы ${entry.key}.');
+    }
+  }
+}
+
+
 int _validateDatabaseFile(String path) {
   final db = sqlite.sqlite3.open(path, mode: sqlite.OpenMode.readOnly);
   try {
-    final tables = db.select(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('places','place_tokens','place_grid')",
-    );
-    final names = tables.map((row) => row['name']).toSet();
-    if (!names.contains('places') || !names.contains('place_tokens') || !names.contains('place_grid')) {
-      throw const FormatException('Это не полная база Bake Geocoder.');
-    }
+    _validateBakeGeocoderSchema(db);
     final count = db.select('SELECT COUNT(*) AS n FROM places').first['n'] as int;
     if (count == 0) throw const FormatException('В базе нет адресных объектов.');
     return count;
