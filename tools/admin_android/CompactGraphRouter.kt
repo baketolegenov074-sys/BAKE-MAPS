@@ -210,7 +210,6 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
             }
         }
         val finalState = requireNotNull(reachedState) { "Маршрут по локальному графу не найден" }
-        check(reached) { "Маршрут по локальному графу не найден" }
         val routeNodes = ArrayList<Int>()
         val routeEdges = ArrayList<Int>()
         var cursorState = finalState
