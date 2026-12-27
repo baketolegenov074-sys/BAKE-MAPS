@@ -45,6 +45,8 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
     private var edgesOffset = 0L
     private var spatialOffset = 0L
     private var names: List<String> = emptyList()
+    private var prohibitedTurns: Set<Long> = emptySet()
+    private var onlyTurns: Map<Int, Set<Int>> = emptyMap()
 
     @Synchronized
     fun open(uri: Uri) {
@@ -110,7 +112,33 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
             }
             spatialOffset = cursor
             require(spatialOffset + spatialCount.toLong() * 16L <= ch.size()) { "Неполный индекс координат" }
+            val extensionOffset = spatialOffset + spatialCount.toLong() * 16L
+            val parsedProhibited = HashSet<Long>()
+            val parsedOnly = HashMap<Int, MutableSet<Int>>()
+            if (extensionOffset + 16L <= ch.size()) {
+                val signature = ByteArray(8)
+                val signatureView = data.duplicate()
+                signatureView.position(extensionOffset.toInt())
+                signatureView.get(signature)
+                if (String(signature, Charsets.US_ASCII) == "BAKETRN1") {
+                    val count = data.getLong((extensionOffset + 8L).toInt())
+                    require(count in 0..20_000_000L) { "Некорректное число ограничений поворота" }
+                    require(extensionOffset + 16L + count * 12L <= ch.size()) { "Повреждённая таблица ограничений поворота" }
+                    var offset = extensionOffset + 16L
+                    repeat(count.toInt()) {
+                        val from = data.getInt(offset.toInt())
+                        val to = data.getInt((offset + 4L).toInt())
+                        val only = data.getInt((offset + 8L).toInt()) != 0
+                        require(from in 0 until edgeCount && to in 0 until edgeCount) { "Ограничение ссылается на неизвестное ребро" }
+                        if (only) parsedOnly.getOrPut(from) { HashSet() }.add(to)
+                        else parsedProhibited.add((from.toLong() shl 32) or (to.toLong() and 0xffffffffL))
+                        offset += 12L
+                    }
+                }
+            }
             names = parsedNames
+            prohibitedTurns = parsedProhibited
+            onlyTurns = parsedOnly
             channel = ch
             mapped = data
         } catch (e: Exception) {
@@ -183,6 +211,12 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
             for (j in 0 until count) {
                 val edgeIndex = first + j
                 if (edgeIndex == excludedEdgeIndex || edgeIndex in excludedEdgeIndices) continue
+                if (state.incomingEdge >= 0) {
+                    val turnKey = (state.incomingEdge.toLong() shl 32) or (edgeIndex.toLong() and 0xffffffffL)
+                    if (turnKey in prohibitedTurns) continue
+                    val allowed = onlyTurns[state.incomingEdge]
+                    if (allowed != null && edgeIndex !in allowed) continue
+                }
                 val edgeBase = edgesOffset.toInt() + edgeIndex * 16
                 val next = data.getInt(edgeBase)
                 val distance = data.getInt(edgeBase + 4).toLong() and 0xffffffffL
@@ -456,6 +490,8 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         channel?.close()
         channel = null
         names = emptyList()
+        prohibitedTurns = emptySet()
+        onlyTurns = emptyMap()
         nodeCount = 0
         edgeCount = 0
         nameCount = 0
