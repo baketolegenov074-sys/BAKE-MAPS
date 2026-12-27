@@ -233,7 +233,7 @@ class BakeOfflineGeocoder {
       return await _request('reverse', {'lat': lat, 'lon': lon}) as Map<String, dynamic>?;
     }
     final db=_db; if(db==null)return null;
-    final radius=250.0;
+    final radius=80.0;
     final dLat=radius/110574.0;
     final cosLat=math.cos(lat*math.pi/180).abs().clamp(0.05,1.0);
     final dLon=radius/(111320*cosLat);
