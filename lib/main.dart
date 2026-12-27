@@ -1508,6 +1508,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       }
       if (_routePoints.length > 1) await _drawRouteLine();
       await _drawUserLocation();
+      unawaited(_initializeOfflineGeocoderStatus());
     }
   }
 
@@ -2004,7 +2005,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     WidgetsBinding.instance.addObserver(this);
     _loadLocalMapIfPresent();
     unawaited(_loadGeocoderGeoJson());
-    unawaited(_initializeOfflineGeocoderStatus());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initializeRouter();
       _initializeLocation();
