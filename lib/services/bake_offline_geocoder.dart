@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:archive/archive_io.dart';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:isolate';
@@ -124,47 +125,43 @@ class BakeOfflineGeocoder {
   }
 
   Future<int> installDatabaseFromFile(File source) async {
-    if (!await source.exists() || await source.length() < 100) {
-      throw const FileSystemException('Файл addresses.db пустой или не найден.');
-    }
+    if (!await source.exists()) throw const FileSystemException('Выбранный файл не найден.');
+    if (await source.length() == 0) throw const FormatException('Выбранный файл пустой (0 МБ).');
     await applyWorkaroundToOpenSqlite3OnOldAndroidVersions();
     final docs = await getApplicationDocumentsDirectory();
-    final dir = Directory(p.join(docs.path, 'BAKE_MAPS'));
-    await dir.create(recursive: true);
+    final dir = Directory(p.join(docs.path, 'BAKE_MAPS')); await dir.create(recursive: true);
     final target = File(p.join(dir.path, 'addresses.db'));
-    final part = File(target.path + '.part');
-    final backup = File(target.path + '.previous');
+    final part = File(target.path + '.part'); final backup = File(target.path + '.previous');
     if (await part.exists()) await part.delete();
-    await source.openRead().pipe(part.openWrite());
-
+    final h = await source.open(); final magic = await h.read(4); await h.close();
+    final gz = magic.length >= 2 && magic[0] == 0x1f && magic[1] == 0x8b;
+    final zip = magic.length >= 2 && magic[0] == 0x50 && magic[1] == 0x4b;
     try {
-      final validationPath = part.path;
-      final count = await Isolate.run(() => _validateDatabaseFile(validationPath));
-      await close();
-      if (await backup.exists()) await backup.delete();
-      if (await target.exists()) await target.rename(backup.path);
-      try {
-        await part.rename(target.path);
-      } catch (_) {
-        if (await backup.exists()) await backup.rename(target.path);
-        rethrow;
+      if (gz) { await gzip.decoder.bind(source.openRead()).pipe(part.openWrite()); }
+      else if (zip) {
+        final input = InputFileStream(source.path);
+        try {
+          final archive = ZipDecoder().decodeStream(input, verify: true, throwOnError: true);
+          final entries = archive.files.where((e) => e.isFile && p.basename(e.name).toLowerCase() == 'addresses.db');
+          if (entries.isEmpty) throw const FormatException('В ZIP-архиве не найден файл addresses.db.');
+          final output = OutputFileStream(part.path);
+          try { entries.first.writeContent(output); } finally { output.closeSync(); }
+        } finally { input.closeSync(); }
+      } else { await source.openRead().pipe(part.openWrite()); }
+      final size = await part.length(); final hf = await part.open(); final header = await hf.read(16); await hf.close();
+      const expected = <int>[0x53,0x51,0x4c,0x69,0x74,0x65,0x20,0x66,0x6f,0x72,0x6d,0x61,0x74,0x20,0x33,0x00];
+      final valid = header.length == 16 && List<int>.generate(16,(n)=>header[n]==expected[n]?1:0).every((v)=>v==1);
+      if (size < 100 || !valid) {
+        final hex = header.map((b)=>b.toRadixString(16).padLeft(2,'0')).join(' ');
+        throw FormatException('Файл повреждён или не является базой SQLite. Скопировано: ${(size/1048576).toStringAsFixed(2)} МБ; первые байты: ${hex.isEmpty?'(нет)':hex}. Скачайте базу заново.');
       }
-      try {
-        await _initializeWorker(target.path);
-        if (!isReady) throw const FormatException('Не удалось открыть базу Bake Geocoder.');
-      } catch (_) {
-        if (await target.exists()) await target.delete();
-        if (await backup.exists()) await backup.rename(target.path);
-        rethrow;
-      }
-      if (await backup.exists()) await backup.delete();
-      return count;
-    } catch (_) {
-      if (await part.exists()) await part.delete();
-      rethrow;
-    }
+      final count = await Isolate.run(() => _validateDatabaseFile(part.path));
+      await close(); if (await backup.exists()) await backup.delete(); if (await target.exists()) await target.rename(backup.path);
+      try { await part.rename(target.path); await _initializeWorker(target.path); if (!isReady) throw const FormatException('Не удалось открыть базу Bake Geocoder.'); }
+      catch (_) { await close(); if (await target.exists()) await target.delete(); if (await backup.exists()) { await backup.rename(target.path); await _initializeWorker(target.path); } rethrow; }
+      if (await backup.exists()) await backup.delete(); return count;
+    } catch (_) { if (await part.exists()) await part.delete(); rethrow; }
   }
-
   void _open(String path) {
     final db = sqlite.sqlite3.open(path, mode: sqlite.OpenMode.readOnly);
     final rows = db.select(
