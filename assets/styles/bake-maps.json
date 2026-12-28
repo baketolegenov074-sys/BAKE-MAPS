@@ -130,6 +130,227 @@
       }
     },
     {
+      "id": "pedestrian-crossings-casing",
+      "type": "line",
+      "source": "bake-kazakhstan",
+      "source-layer": "transportation",
+      "minzoom": 15.5,
+      "filter": [
+        "any",
+        [
+          "==",
+          [
+            "get",
+            "subclass"
+          ],
+          "crossing"
+        ],
+        [
+          "==",
+          [
+            "get",
+            "footway"
+          ],
+          "crossing"
+        ]
+      ],
+      "paint": {
+        "line-color": "#6C6383",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          15.5,
+          3,
+          18,
+          6
+        ],
+        "line-opacity": 0.8
+      }
+    },
+    {
+      "id": "pedestrian-crossings",
+      "type": "line",
+      "source": "bake-kazakhstan",
+      "source-layer": "transportation",
+      "minzoom": 15.5,
+      "filter": [
+        "any",
+        [
+          "==",
+          [
+            "get",
+            "subclass"
+          ],
+          "crossing"
+        ],
+        [
+          "==",
+          [
+            "get",
+            "footway"
+          ],
+          "crossing"
+        ]
+      ],
+      "paint": {
+        "line-color": "#FBF9FF",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          15.5,
+          2,
+          18,
+          4.5
+        ],
+        "line-dasharray": [
+          "literal",
+          [
+            1,
+            1
+          ]
+        ],
+        "line-opacity": 1
+      }
+    },
+    {
+      "id": "water-labels",
+      "type": "symbol",
+      "source": "bake-kazakhstan",
+      "source-layer": "water_name",
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name"
+          ],
+          [
+            "get",
+            "name:latin"
+          ]
+        ],
+        "text-font": [
+          "Open Sans Regular"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          6,
+          10,
+          12,
+          13,
+          16,
+          15
+        ],
+        "text-max-width": 8,
+        "text-letter-spacing": 0.02
+      },
+      "paint": {
+        "text-color": "#287E8B",
+        "text-halo-color": "#F8FAFC",
+        "text-halo-width": 1.2
+      }
+    },
+    {
+      "id": "pedestrian-ways-casing",
+      "type": "line",
+      "source": "bake-kazakhstan",
+      "source-layer": "transportation",
+      "minzoom": 14.5,
+      "filter": [
+        "in",
+        [
+          "get",
+          "class"
+        ],
+        [
+          "literal",
+          [
+            "footway",
+            "path",
+            "pedestrian",
+            "steps"
+          ]
+        ]
+      ],
+      "paint": {
+        "line-color": "#9C91B5",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          14.5,
+          1.6,
+          17,
+          1.8,
+          19,
+          2
+        ],
+        "line-opacity": 0.65
+      }
+    },
+    {
+      "id": "pedestrian-ways",
+      "type": "line",
+      "source": "bake-kazakhstan",
+      "source-layer": "transportation",
+      "minzoom": 14.5,
+      "filter": [
+        "in",
+        [
+          "get",
+          "class"
+        ],
+        [
+          "literal",
+          [
+            "footway",
+            "path",
+            "pedestrian",
+            "steps"
+          ]
+        ]
+      ],
+      "paint": {
+        "line-color": "#9C91B5",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          14.5,
+          1.15,
+          17,
+          1.3,
+          19,
+          1.45
+        ],
+        "line-opacity": 0.65
+      }
+    },
+    {
       "id": "roads-casing",
       "type": "line",
       "source": "bake-kazakhstan",
@@ -175,7 +396,7 @@
               "zoom"
             ],
             12,
-            3.5,
+            6.5,
             15,
             [
               "match",
@@ -184,14 +405,14 @@
                 "class"
               ],
               "motorway",
-              12,
+              15,
               "trunk",
-              11,
+              14,
               "primary",
-              10,
+              13,
               "secondary",
-              8.5,
-              7.5
+              11.5,
+              10.5
             ],
             17,
             [
@@ -201,14 +422,14 @@
                 "class"
               ],
               "motorway",
-              36,
+              42,
               "trunk",
-              32,
+              38,
               "primary",
-              28,
+              34,
               "secondary",
-              23,
-              20
+              29,
+              26
             ],
             19,
             [
@@ -218,14 +439,14 @@
                 "class"
               ],
               "motorway",
-              117,
+              123,
               "trunk",
-              104,
+              110,
               "primary",
-              90,
+              96,
               "secondary",
-              72,
-              62
+              78,
+              68
             ],
             21,
             [
@@ -235,14 +456,14 @@
                 "class"
               ],
               "motorway",
-              422,
+              428,
               "trunk",
-              372,
+              378,
               "primary",
-              322,
+              328,
               "secondary",
-              252,
-              212
+              258,
+              218
             ]
           ],
           [
@@ -262,12 +483,12 @@
                 "class"
               ],
               "motorway",
-              3.3,
+              1.3,
               "trunk",
-              3.1,
+              1.1,
               "primary",
-              2.85,
-              2.45
+              0.85,
+              0.45
             ],
             12,
             [
@@ -277,16 +498,16 @@
                 "class"
               ],
               "motorway",
-              9,
+              12,
               "trunk",
-              8.2,
+              11.2,
               "primary",
-              7.2,
+              10.2,
               "secondary",
-              5.7,
+              8.7,
               "tertiary",
-              5,
-              4.1
+              8,
+              7.1
             ],
             15,
             [
@@ -296,16 +517,16 @@
                 "class"
               ],
               "motorway",
-              16,
+              19,
               "trunk",
-              14.5,
+              17.5,
               "primary",
-              12.5,
+              15.5,
               "secondary",
-              10,
+              13,
               "tertiary",
-              8.5,
-              6.5
+              11.5,
+              9.5
             ],
             17,
             [
@@ -315,16 +536,16 @@
                 "class"
               ],
               "motorway",
-              46,
+              52,
               "trunk",
-              40,
+              46,
               "primary",
-              34,
+              40,
               "secondary",
-              26,
+              32,
               "tertiary",
-              21,
-              15
+              27,
+              21
             ],
             19,
             [
@@ -334,16 +555,16 @@
                 "class"
               ],
               "motorway",
-              147,
+              153,
               "trunk",
-              127,
+              133,
               "primary",
-              107,
+              113,
               "secondary",
-              80,
+              86,
               "tertiary",
-              64,
-              44
+              70,
+              50
             ],
             21,
             [
@@ -353,16 +574,16 @@
                 "class"
               ],
               "motorway",
-              522,
+              528,
               "trunk",
-              452,
+              458,
               "primary",
-              382,
+              388,
               "secondary",
-              282,
+              288,
               "tertiary",
-              222,
-              152
+              228,
+              158
             ]
           ]
         ],
@@ -395,10 +616,14 @@
           "#E2E7EC",
           "tertiary",
           "#E8ECF0",
+          "residential",
+          "#FFFFFF",
+          "unclassified",
+          "#FAFCFF",
           "minor",
-          "#F7F9FB",
+          "#F5F8FB",
           "service",
-          "#F2F5F7",
+          "#EEF3F7",
           "#E4E9EE"
         ],
         "line-width": [
@@ -636,227 +861,6 @@
       "layout": {
         "line-cap": "round",
         "line-join": "round"
-      }
-    },
-    {
-      "id": "pedestrian-ways-casing",
-      "type": "line",
-      "source": "bake-kazakhstan",
-      "source-layer": "transportation",
-      "minzoom": 14.5,
-      "filter": [
-        "in",
-        [
-          "get",
-          "class"
-        ],
-        [
-          "literal",
-          [
-            "footway",
-            "path",
-            "pedestrian",
-            "steps"
-          ]
-        ]
-      ],
-      "paint": {
-        "line-color": "#9C91B5",
-        "line-width": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14.5,
-          1.6,
-          17,
-          1.8,
-          19,
-          2
-        ],
-        "line-opacity": 0.35
-      }
-    },
-    {
-      "id": "pedestrian-ways",
-      "type": "line",
-      "source": "bake-kazakhstan",
-      "source-layer": "transportation",
-      "minzoom": 14.5,
-      "filter": [
-        "in",
-        [
-          "get",
-          "class"
-        ],
-        [
-          "literal",
-          [
-            "footway",
-            "path",
-            "pedestrian",
-            "steps"
-          ]
-        ]
-      ],
-      "paint": {
-        "line-color": "#9C91B5",
-        "line-width": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14.5,
-          1.15,
-          17,
-          1.3,
-          19,
-          1.45
-        ],
-        "line-opacity": 0.7
-      }
-    },
-    {
-      "id": "pedestrian-crossings-casing",
-      "type": "line",
-      "source": "bake-kazakhstan",
-      "source-layer": "transportation",
-      "minzoom": 15.5,
-      "filter": [
-        "any",
-        [
-          "==",
-          [
-            "get",
-            "subclass"
-          ],
-          "crossing"
-        ],
-        [
-          "==",
-          [
-            "get",
-            "footway"
-          ],
-          "crossing"
-        ]
-      ],
-      "paint": {
-        "line-color": "#6C6383",
-        "line-width": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          15.5,
-          3,
-          18,
-          6
-        ],
-        "line-opacity": 0.8
-      }
-    },
-    {
-      "id": "pedestrian-crossings",
-      "type": "line",
-      "source": "bake-kazakhstan",
-      "source-layer": "transportation",
-      "minzoom": 15.5,
-      "filter": [
-        "any",
-        [
-          "==",
-          [
-            "get",
-            "subclass"
-          ],
-          "crossing"
-        ],
-        [
-          "==",
-          [
-            "get",
-            "footway"
-          ],
-          "crossing"
-        ]
-      ],
-      "paint": {
-        "line-color": "#FBF9FF",
-        "line-width": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          15.5,
-          2,
-          18,
-          4.5
-        ],
-        "line-dasharray": [
-          "literal",
-          [
-            1,
-            1
-          ]
-        ],
-        "line-opacity": 1
-      }
-    },
-    {
-      "id": "water-labels",
-      "type": "symbol",
-      "source": "bake-kazakhstan",
-      "source-layer": "water_name",
-      "layout": {
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          [
-            "get",
-            "name:latin"
-          ]
-        ],
-        "text-font": [
-          "Open Sans Regular"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          6,
-          10,
-          12,
-          13,
-          16,
-          15
-        ],
-        "text-max-width": 8,
-        "text-letter-spacing": 0.02
-      },
-      "paint": {
-        "text-color": "#287E8B",
-        "text-halo-color": "#F8FAFC",
-        "text-halo-width": 1.2
       }
     },
     {
