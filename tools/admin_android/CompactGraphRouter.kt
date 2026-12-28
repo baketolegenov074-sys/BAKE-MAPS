@@ -156,7 +156,8 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         excludedEdgeIndices: Set<Int> = emptySet(),
         preferMajorRoads: Boolean = false,
         startBearing: Float? = null,
-        startSpeedKmh: Float = 0f
+        startSpeedKmh: Float = 0f,
+        forcedEndSnap: RoadSnap? = null
     ): Route {
         val data = requireNotNull(mapped) { "Сначала загрузите граф Казахстана" }
         val routeBearing = startBearing?.takeIf { it.isFinite() && startSpeedKmh >= 3f }
@@ -167,16 +168,32 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
             currentSpeedKmh = maxOf(startSpeedKmh, 30f),
             enforceDirection = true
         )
-        // Destination matching is geometric: choose the physically nearest carriageway.
-        // Do not bias the destination by the overall A→B bearing; route search below
-        // must reach the selected directed edge's from-node through graph connectivity.
-        val endSnap = snapToRoad(
-            endLat, endLon, 180.0,
-            bearing = null,
-            currentSpeedKmh = 0f,
-            preferredRoadName = endRoadName,
-            enforceDirection = false
-        )
+        // Evaluate several nearby destination edges. A geometrically closest edge
+        // is not necessarily reachable from the legal carriageway side.
+        if (forcedEndSnap == null) {
+            val endCandidates = snapToRoadCandidates(
+                endLat, endLon, 180.0, preferredRoadName = endRoadName, limit = 8
+            )
+            val reachable = endCandidates.mapNotNull { candidate ->
+                try {
+                    calculate(
+                        startLat, startLon, endLat, endLon,
+                        excludedEdgeIndex = excludedEdgeIndex,
+                        endRoadName = endRoadName,
+                        excludedEdgeIndices = excludedEdgeIndices,
+                        preferMajorRoads = preferMajorRoads,
+                        startBearing = startBearing,
+                        startSpeedKmh = startSpeedKmh,
+                        forcedEndSnap = candidate
+                    )
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            return reachable.minByOrNull { it.distanceMeters }
+                ?: error("Нет законного подъезда к точке назначения по выбранной улице")
+        }
+        val endSnap = forcedEndSnap
         // Both endpoints must snap to directed graph edges; never connect by straight-line nearest-node fallback.
         val start = Candidate(requireNotNull(originSnap) {
             "Рядом с точкой старта не найдено подходящее направленное ребро дороги"
@@ -377,15 +394,29 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         currentSpeedKmh: Float = 0f,
         preferredRoadName: String? = null,
         enforceDirection: Boolean = false
-    ): RoadSnap? {
-        val data = mapped ?: return null
-        if (!latitude.isFinite() || !longitude.isFinite() || latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return null
+    ): RoadSnap? = snapToRoadCandidates(
+        latitude, longitude, maxDistanceMeters, bearing, currentSpeedKmh,
+        preferredRoadName, enforceDirection, 1
+    ).firstOrNull()
+
+    /** Return several geometrically close directed edges for connectivity-aware destination matching. */
+    @Synchronized
+    private fun snapToRoadCandidates(
+        latitude: Double,
+        longitude: Double,
+        maxDistanceMeters: Double,
+        bearing: Float? = null,
+        currentSpeedKmh: Float = 0f,
+        preferredRoadName: String? = null,
+        enforceDirection: Boolean = false,
+        limit: Int = 8
+    ): List<RoadSnap> {
+        val data = mapped ?: return emptyList()
+        if (!latitude.isFinite() || !longitude.isFinite() || latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return emptyList()
         val y = floor((latitude + 90.0) * 100.0).toInt().coerceIn(0, 18_000)
         val x = floor((longitude + 180.0) * 100.0).toInt().coerceIn(0, 36_000)
         val cosLat = cos(Math.toRadians(latitude)).coerceAtLeast(0.01)
-        var best: RoadSnap? = null
-        var bestDistance = maxDistanceMeters
-        // One cell in each direction is enough: each cell is approximately 1.1 km.
+        val candidates = LinkedHashMap<Int, Pair<RoadSnap, Double>>()
         for (dy in -1..1) for (dx in -1..1) {
             val cy = y + dy
             val cx = x + dx
@@ -408,17 +439,14 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
                 val first = data.getLong(nodeBase + 24).toInt()
                 val count = data.getInt(nodeBase + 32)
                 for (j in 0 until count) {
-                    val edgeBase = edgesOffset.toInt() + (first + j) * 16
+                    val edgeIndex = first + j
+                    val edgeBase = edgesOffset.toInt() + edgeIndex * 16
                     val target = data.getInt(edgeBase)
                     if (target !in 0 until nodeCount) continue
                     val targetBase = nodesOffset.toInt() + target * 40
                     val bLat = data.getDouble(targetBase + 8)
                     val bLon = data.getDouble(targetBase + 16)
-                    val speed = normalizeSpeedKmh(
-                        data.getShort(edgeBase + 8).toInt() and 0xffff,
-                        (aLat + bLat) * 0.5,
-                        (aLon + bLon) * 0.5
-                    )
+                    val speed = normalizeSpeedKmh(data.getShort(edgeBase + 8).toInt() and 0xffff, (aLat + bLat) * 0.5, (aLon + bLon) * 0.5)
                     if (speed == 0) continue
                     val ax = Math.toRadians(aLon - longitude) * 6_371_000.0 * cosLat
                     val ay = Math.toRadians(aLat - latitude) * 6_371_000.0
@@ -427,36 +455,36 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
                     val vx = bx - ax
                     val vy = by - ay
                     val length2 = vx * vx + vy * vy
-                    val t = if (length2 <= 0.0001) 0.0 else (-(ax * vx + ay * vy) / length2).coerceIn(0.0, 1.0)
-                    val px = ax + t * vx
-                    val py = ay + t * vy
+                    val fraction = if (length2 <= 0.0001) 0.0 else (-(ax * vx + ay * vy) / length2).coerceIn(0.0, 1.0)
+                    val px = ax + fraction * vx
+                    val py = ay + fraction * vy
                     val distance = hypot(px, py)
+                    if (distance > maxDistanceMeters) continue
                     val segmentBearing = (Math.toDegrees(atan2(vx, vy)) + 360.0) % 360.0
                     val useDirection = (enforceDirection || currentSpeedKmh >= 28f) && bearing != null && bearing.isFinite()
-                    val directionDifference = if (useDirection) {
-                        kotlin.math.abs((bearing!!.toDouble() - segmentBearing + 540.0) % 360.0 - 180.0)
-                    } else 0.0
-                    // For route starts, respect the directed edge: selecting its reverse
-                    // can force an unnecessary trip to the next junction and a U-turn.
+                    val directionDifference = if (useDirection) kotlin.math.abs((bearing!!.toDouble() - segmentBearing + 540.0) % 360.0 - 180.0) else 0.0
                     val directionLimit = if (enforceDirection) 105.0 else 65.0
                     if (useDirection && directionDifference > directionLimit) continue
-                    val directionPenalty = if (useDirection) directionDifference * 0.35 else 0.0
-                    val roadName = names.getOrNull(data.getInt(edgeBase + 10)).orEmpty()
+                    val roadNameIndex = data.getInt(edgeBase + 10)
+                    val roadName = names.getOrNull(roadNameIndex).orEmpty()
                     val wantedName = preferredRoadName?.trim()?.takeIf { it.isNotEmpty() }
-                    val namePenalty = if (wantedName == null || roadName.contains(wantedName, ignoreCase = true) || wantedName.contains(roadName, ignoreCase = true)) 0.0 else 25.0
-                    val rankedDistance = distance + directionPenalty + namePenalty
-                    if (rankedDistance < bestDistance) {
-                        val snapLat = latitude + Math.toDegrees(py / 6_371_000.0)
-                        val snapLon = longitude + Math.toDegrees(px / (6_371_000.0 * cosLat))
-                        val bearing = (Math.toDegrees(atan2(vx, vy)) + 360.0) % 360.0
-                        bestDistance = rankedDistance
-                        best = RoadSnap(snapLat, snapLon, segmentBearing, distance, node, target, t, first + j, data.getInt(edgeBase + 4).toLong() and 0xffffffffL, speed, data.getInt(edgeBase + 10))
-                    }
+                    val nameMatches = wantedName == null || roadName.contains(wantedName, ignoreCase = true) || wantedName.contains(roadName, ignoreCase = true)
+                    val namePenalty = if (nameMatches) 0.0 else 1000.0
+                    val score = distance + (if (useDirection) directionDifference * 0.35 else 0.0) + namePenalty
+                    val snapLat = latitude + Math.toDegrees(py / 6_371_000.0)
+                    val snapLon = longitude + Math.toDegrees(px / (6_371_000.0 * cosLat))
+                    val snap = RoadSnap(snapLat, snapLon, segmentBearing, distance, node, target, fraction, edgeIndex, data.getInt(edgeBase + 4).toLong() and 0xffffffffL, speed, roadNameIndex)
+                    val previous = candidates[edgeIndex]
+                    if (previous == null || score < previous.second) candidates[edgeIndex] = snap to score
                 }
                 i++
             }
         }
-        return best
+        val wanted = preferredRoadName?.trim()?.takeIf { it.isNotEmpty() }
+        val values = candidates.values.toList()
+        val matching = if (wanted == null) values else values.filter { (_, score) -> score < 1000.0 + maxDistanceMeters }
+        val pool = if (matching.isNotEmpty()) matching else if (wanted == null) values else emptyList()
+        return pool.sortedBy { it.second }.take(limit).map { it.first }
     }
 
     @Synchronized
