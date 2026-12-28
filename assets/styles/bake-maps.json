@@ -386,12 +386,14 @@
           [
             "motorway",
             "trunk",
-            "primary"
+            "primary",
+            "secondary",
+            "tertiary"
           ]
         ]
       ],
       "layout": {
-        "line-cap": "round",
+        "line-cap": "butt",
         "line-join": "round"
       },
       "paint": {
@@ -406,13 +408,81 @@
             "zoom"
           ],
           15,
-          11,
+          [
+            "match",
+            [
+              "get",
+              "class"
+            ],
+            "motorway",
+            12,
+            "trunk",
+            11.5,
+            "primary",
+            10.5,
+            "secondary",
+            9.5,
+            "tertiary",
+            8.5,
+            8
+          ],
           17,
-          30,
+          [
+            "match",
+            [
+              "get",
+              "class"
+            ],
+            "motorway",
+            28,
+            "trunk",
+            26,
+            "primary",
+            22,
+            "secondary",
+            18,
+            "tertiary",
+            15,
+            13
+          ],
           19,
-          96,
+          [
+            "match",
+            [
+              "get",
+              "class"
+            ],
+            "motorway",
+            78,
+            "trunk",
+            72,
+            "primary",
+            60,
+            "secondary",
+            46,
+            "tertiary",
+            36,
+            30
+          ],
           21,
-          330
+          [
+            "match",
+            [
+              "get",
+              "class"
+            ],
+            "motorway",
+            254,
+            "trunk",
+            234,
+            "primary",
+            194,
+            "secondary",
+            144,
+            "tertiary",
+            109,
+            89
+          ]
         ]
       }
     },
@@ -432,12 +502,14 @@
           [
             "motorway",
             "trunk",
-            "primary"
+            "primary",
+            "secondary",
+            "tertiary"
           ]
         ]
       ],
       "layout": {
-        "line-cap": "round",
+        "line-cap": "butt",
         "line-join": "round"
       },
       "paint": {
@@ -452,13 +524,81 @@
             "zoom"
           ],
           15,
-          7,
+          [
+            "match",
+            [
+              "get",
+              "class"
+            ],
+            "motorway",
+            8,
+            "trunk",
+            7.5,
+            "primary",
+            6.5,
+            "secondary",
+            5.5,
+            "tertiary",
+            4.5,
+            4
+          ],
           17,
-          26,
+          [
+            "match",
+            [
+              "get",
+              "class"
+            ],
+            "motorway",
+            24,
+            "trunk",
+            22,
+            "primary",
+            18,
+            "secondary",
+            14,
+            "tertiary",
+            11,
+            9
+          ],
           19,
-          92,
+          [
+            "match",
+            [
+              "get",
+              "class"
+            ],
+            "motorway",
+            74,
+            "trunk",
+            68,
+            "primary",
+            56,
+            "secondary",
+            42,
+            "tertiary",
+            32,
+            26
+          ],
           21,
-          326
+          [
+            "match",
+            [
+              "get",
+              "class"
+            ],
+            "motorway",
+            250,
+            "trunk",
+            230,
+            "primary",
+            190,
+            "secondary",
+            140,
+            "tertiary",
+            105,
+            85
+          ]
         ]
       }
     },
