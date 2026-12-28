@@ -254,6 +254,11 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   StreamSubscription<Position>? _positionSubscription;
   bool _hasCenteredOnLocation = false;
   double _currentZoom = 15.0;
+  Timer? _cameraFollowHoldTimer;
+  bool _cameraFollowPaused = false;
+  bool _cameraFollowInProgress = false;
+  LatLng? _lastObservedCameraTarget;
+  double? _lastObservedCameraZoom;
   bool _isGettingLocation = false;
   LatLng? _selectedPoint;
   String _selectedAddress = '';
@@ -1653,19 +1658,24 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   Future<void> _followUserCamera(Position position) async {
     final controller = _mapController;
-    if (controller == null || !_mapLoaded) return;
+    if (controller == null || !_mapLoaded || _cameraFollowPaused) return;
     // Keep the camera target identical to the bird's snapped map coordinate.
     // The map moves beneath the fixed screen-center position marker.
     final target = _lastMarkerPoint ?? LatLng(position.latitude, position.longitude);
-    await controller.animateCamera(
-      CameraUpdate.newCameraPosition(CameraPosition(
-        target: target,
-        zoom: _isNavigating ? 17.5 : _currentZoom,
-        bearing: _isNavigating ? _navigationBearing : 0,
-        tilt: _isNavigating ? 48 : 0,
-      )),
-      duration: const Duration(milliseconds: 300),
-    );
+    _cameraFollowInProgress = true;
+    try {
+      await controller.animateCamera(
+        CameraUpdate.newCameraPosition(CameraPosition(
+          target: target,
+          zoom: _isNavigating ? 17.5 : _currentZoom,
+          bearing: _isNavigating ? _navigationBearing : 0,
+          tilt: _isNavigating ? 48 : 0,
+        )),
+        duration: const Duration(milliseconds: 300),
+      );
+    } finally {
+      _cameraFollowInProgress = false;
+    }
   }
 
   Future<void> _closeSelectedPoint() async {
@@ -2237,6 +2247,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   @override
   void dispose() {
+    _cameraFollowHoldTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _positionSubscription?.cancel();
     _addressSearchDebounce?.cancel();
@@ -2278,6 +2289,24 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
             onMapCreated: _onMapCreated,
             onStyleLoadedCallback: _onStyleLoaded,
             onCameraMove: (position) {
+              final previousTarget = _lastObservedCameraTarget;
+              final previousZoom = _lastObservedCameraZoom;
+              if (!_cameraFollowInProgress && previousTarget != null && previousZoom != null) {
+                final moved = Geolocator.distanceBetween(
+                  previousTarget.latitude, previousTarget.longitude,
+                  position.target.latitude, position.target.longitude,
+                ) > 3;
+                final zoomed = (position.zoom - previousZoom).abs() > 0.05;
+                if (moved || zoomed) {
+                  _cameraFollowPaused = true;
+                  _cameraFollowHoldTimer?.cancel();
+                  _cameraFollowHoldTimer = Timer(const Duration(seconds: 15), () {
+                    if (mounted) setState(() => _cameraFollowPaused = false);
+                  });
+                }
+              }
+              _lastObservedCameraTarget = position.target;
+              _lastObservedCameraZoom = position.zoom;
               _currentZoom = position.zoom;
               if (_isPickingDestination) _pendingDestinationPoint = position.target;
             },
