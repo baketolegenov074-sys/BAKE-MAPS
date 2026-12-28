@@ -1427,7 +1427,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final routeCoordinates = remainingOnly && _isNavigating
         ? <LatLng>[
             if (_lastMarkerPoint != null) _lastMarkerPoint!,
-            ..._routePoints.skip((_routeProgressIndex + 1).clamp(0, _routePoints.length)),
+            ..._routePoints.skip((_routeProgressIndex + 1).clamp(0, _routePoints.length).toInt()),
           ]
         : _routePoints;
     if (routeCoordinates.length < 2) return;
