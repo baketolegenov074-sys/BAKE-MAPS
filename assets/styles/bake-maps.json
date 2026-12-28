@@ -145,15 +145,96 @@
             "zoom"
           ],
           5,
-          0.6,
+          [
+            "match",
+            [
+              "get",
+              "class"
+            ],
+            "motorway",
+            2,
+            "trunk",
+            1.8,
+            "primary",
+            1.55,
+            1.15
+          ],
           12,
-          3.1,
+          [
+            "match",
+            [
+              "get",
+              "class"
+            ],
+            "motorway",
+            7,
+            "trunk",
+            6.2,
+            "primary",
+            5.4,
+            "secondary",
+            4.5,
+            "tertiary",
+            4,
+            3.1
+          ],
           16,
-          8,
+          [
+            "match",
+            [
+              "get",
+              "class"
+            ],
+            "motorway",
+            11.2,
+            "trunk",
+            10.2,
+            "primary",
+            9,
+            "secondary",
+            7.7,
+            "tertiary",
+            6.6,
+            5
+          ],
           19,
-          11.5,
+          [
+            "match",
+            [
+              "get",
+              "class"
+            ],
+            "motorway",
+            16.5,
+            "trunk",
+            14.5,
+            "primary",
+            12.5,
+            "secondary",
+            10.2,
+            "tertiary",
+            8.5,
+            6.8
+          ],
           22,
-          15.5
+          [
+            "match",
+            [
+              "get",
+              "class"
+            ],
+            "motorway",
+            23.5,
+            "trunk",
+            20.5,
+            "primary",
+            17.5,
+            "secondary",
+            14.3,
+            "tertiary",
+            12,
+            9.7
+          ]
         ],
         "line-opacity": 0.92
       }
