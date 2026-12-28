@@ -135,7 +135,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         // and can reject the road directly under a stationary vehicle.
         val routeBearing = startBearing?.takeIf { it.isFinite() && startSpeedKmh >= 3f }
         val originSnap = snapToRoad(
-            startLat, startLon, 100.0,
+            startLat, startLon, 60.0,
             bearing = routeBearing,
             currentSpeedKmh = maxOf(startSpeedKmh, 30f),
             enforceDirection = routeBearing != null
