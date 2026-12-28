@@ -468,7 +468,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
                     val roadNameIndex = data.getInt(edgeBase + 10)
                     val roadName = names.getOrNull(roadNameIndex).orEmpty()
                     val wantedName = preferredRoadName?.trim()?.takeIf { it.isNotEmpty() }
-                    val nameMatches = wantedName == null || roadName.contains(wantedName, ignoreCase = true) || wantedName.contains(roadName, ignoreCase = true)
+                    val nameMatches = wantedName == null || (roadName.isNotBlank() && (roadName.contains(wantedName, ignoreCase = true) || wantedName.contains(roadName, ignoreCase = true)))
                     val namePenalty = if (nameMatches) 0.0 else 1000.0
                     val score = distance + (if (useDirection) directionDifference * 0.35 else 0.0) + namePenalty
                     val snapLat = latitude + Math.toDegrees(py / 6_371_000.0)
@@ -482,7 +482,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         }
         val wanted = preferredRoadName?.trim()?.takeIf { it.isNotEmpty() }
         val values = candidates.values.toList()
-        val matching = if (wanted == null) values else values.filter { (_, score) -> score < 1000.0 + maxDistanceMeters }
+        val matching = if (wanted == null) values else values.filter { (_, score) -> score < maxDistanceMeters }
         val pool = if (matching.isNotEmpty()) matching else if (wanted == null) values else emptyList()
         return pool.sortedBy { it.second }.take(limit).map { it.first }
     }
