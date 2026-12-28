@@ -172,7 +172,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         // is not necessarily reachable from the legal carriageway side.
         if (forcedEndSnap == null) {
             val endCandidates = snapToRoadCandidates(
-                endLat, endLon, 180.0, preferredRoadName = endRoadName, limit = 16
+                endLat, endLon, 500.0, preferredRoadName = endRoadName, limit = 32
             )
             val reachable = endCandidates.mapNotNull { candidate ->
                 try {
