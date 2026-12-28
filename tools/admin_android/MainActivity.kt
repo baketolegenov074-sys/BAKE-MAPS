@@ -40,6 +40,14 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(engine)
         MethodChannel(engine.dartExecutor.binaryMessenger, ROUTER_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
+                "setNavigationScreenOn" -> {
+                    val keepOn = call.arguments as? Boolean ?: false
+                    runOnUiThread {
+                        if (keepOn) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        result.success(true)
+                    }
+                }
                 // The user selects BAKEIDX1 once. Keep the file in filesDir and
                 // reopen it automatically whenever Android recreates the activity.
                 "initRouter" -> routerScope.launch {
