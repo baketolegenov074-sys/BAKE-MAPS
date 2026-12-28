@@ -130,13 +130,15 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         startSpeedKmh: Float = 0f
     ): Route {
         val data = requireNotNull(mapped) { "Сначала загрузите граф Казахстана" }
+        // Use only a real GPS heading while the vehicle is moving.
+        // A bearing toward the destination is not the vehicle's road direction
+        // and can reject the road directly under a stationary vehicle.
         val routeBearing = startBearing?.takeIf { it.isFinite() && startSpeedKmh >= 3f }
-            ?: bearingBetween(startLat, startLon, endLat, endLon).toFloat()
         val originSnap = snapToRoad(
             startLat, startLon, 100.0,
             bearing = routeBearing,
             currentSpeedKmh = maxOf(startSpeedKmh, 30f),
-            enforceDirection = true
+            enforceDirection = routeBearing != null
         )
         // Prefer the directed approach that generally leads from the start toward the destination.
         // This keeps the existing BAKEIDX1 graph and avoids snapping to the opposite carriageway when both sides are equally close.
@@ -146,7 +148,15 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
             currentSpeedKmh = 30f,
             preferredRoadName = endRoadName
         )
-        val start = if (originSnap != null) Candidate(originSnap.toNode, 0.0) else nearest(data, startLat, startLon)
+        val start = if (originSnap != null) {
+            Candidate(originSnap.toNode, 0.0)
+        } else {
+            nearest(data, startLat, startLon).also {
+                check(it.distance <= 60.0) {
+                    "Не удалось привязать начало маршрута к дороге рядом с машиной"
+                }
+            }
+        }
         // Finish at the start-node of the directed edge; append its exact projected point below.
         val end = if (endSnap != null) Candidate(endSnap.fromNode, 0.0) else nearest(data, endLat, endLon)
         require(start.index != end.index || endSnap != null) { "Начало и финиш находятся слишком близко" }
