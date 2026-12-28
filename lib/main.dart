@@ -495,22 +495,23 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     return bestPoint;
   }
 
-  Future<void> _updateNavigationMarker(Position position) async {
+  Future<void> _updateNavigationMarker(Position position, {LatLng? forcedPoint}) async {
     final controller = _mapController;
     if (controller == null || !_mapLoaded) return;
     final rawPoint = LatLng(position.latitude, position.longitude);
-    var point = _isNavigating ? _snapPositionToActiveRoute(position) : rawPoint;
+    var point = forcedPoint ?? (_isNavigating ? _snapPositionToActiveRoute(position) : rawPoint);
     var snappedToRoadGraph = false;
-    if (!_isNavigating) {
+    if (!_isNavigating && forcedPoint == null) {
       try {
+        final movingHeading = position.speed >= 0.8 && position.heading.isFinite;
         final snap = await _routerChannel.invokeMapMethod<String, dynamic>(
           'snapToRoad',
           {
             'latitude': position.latitude,
             'longitude': position.longitude,
             'maxDistanceMeters': 60.0,
-            'bearing': position.heading.isFinite ? position.heading : null,
-            'speedKmh': (position.speed * 3.6).clamp(0.0, 250.0),
+            'bearing': movingHeading ? position.heading : null,
+            'speedKmh': movingHeading ? math.max(position.speed * 3.6, 30.0) : 0.0,
           },
         );
         if (snap != null) {
@@ -1513,6 +1514,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       }).toList();
       if (points.length < 2) throw Exception('Маршрут содержит недостаточно точек');
       _routePoints = points;
+      // Use the router's exact snapped start coordinate for the bird too.
+      // This guarantees the green route begins at the displayed vehicle point.
+      await _updateNavigationMarker(origin, forcedPoint: points.first);
       final snapDistance = (result['endSnapDistanceMeters'] as num?)?.toDouble();
       _destinationRoadPoint = snapDistance != null && snapDistance <= 180.0 ? points.last : null;
       _navigationSteps = steps;
