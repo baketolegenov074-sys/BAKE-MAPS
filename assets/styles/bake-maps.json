@@ -130,267 +130,110 @@
       }
     },
     {
-      "id": "roads-casing",
-      "type": "line",
-      "source": "bake-kazakhstan",
-      "source-layer": "transportation",
-      "paint": {
-        "line-color": "#174A7E",
-        "line-width": [
-          "*",
-          [
-            "interpolate",
-            [
-              "linear"
-            ],
-            [
-              "zoom"
-            ],
-            5,
-            0.6,
-            12,
-            3.1,
-            16,
-            8,
-            19,
-            11.5,
-            22,
-            15.5
-          ],
-          1.35
+  "id": "roads-casing",
+  "type": "line",
+  "source": "bake-kazakhstan",
+  "source-layer": "transportation",
+  "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+  },
+  "paint": {
+    "line-color": "#174A7E",
+    "line-width": [
+      "case",
+      [
+        "all",
+        [
+          "in",
+          ["get", "class"],
+          ["literal", ["motorway", "trunk", "primary", "secondary"]]
         ],
-        "line-opacity": 0.92
-      }
-    },
-    {
-      "id": "roads",
-      "type": "line",
-      "source": "bake-kazakhstan",
-      "source-layer": "transportation",
-      "paint": {
-        "line-color": [
-          "match",
-          [
-            "get",
-            "class"
-          ],
-          "motorway",
-          "#C9D5E1",
-          "trunk",
-          "#D2DBE4",
-          "primary",
-          "#DCE3EA",
-          "secondary",
-          "#E2E7EC",
-          "tertiary",
-          "#E8ECF0",
-          "minor",
-          "#F7F9FB",
-          "service",
-          "#F2F5F7",
-          "#E4E9EE"
+        ["==", ["get", "oneway"], true]
+      ],
+      [
+        "interpolate",
+        ["exponential", 2],
+        ["zoom"],
+        12, 3.5,
+        15, ["match", ["get", "class"], "motorway", 13, "trunk", 12, "primary", 11, "secondary", 9.5, 8.5],
+        17, ["match", ["get", "class"], "motorway", 34, "trunk", 31, "primary", 28, "secondary", 23, 20],
+        19, ["match", ["get", "class"], "motorway", 108, "trunk", 98, "primary", 86, "secondary", 70, 60],
+        21, ["match", ["get", "class"], "motorway", 380, "trunk", 340, "primary", 300, "secondary", 240, 200]
+      ],
+      [
+        "interpolate",
+        ["exponential", 2],
+        ["zoom"],
+        5, ["match", ["get", "class"], "motorway", 2.2, "trunk", 2.0, "primary", 1.7, 1.2],
+        12, ["match", ["get", "class"], "motorway", 10, "trunk", 9.2, "primary", 8.2, "secondary", 6.7, "tertiary", 6.0, 5.1],
+        15, ["match", ["get", "class"], "motorway", 16, "trunk", 14.5, "primary", 12.5, "secondary", 10.5, "tertiary", 9.0, 7.5],
+        17, ["match", ["get", "class"], "motorway", 42, "trunk", 38, "primary", 32, "secondary", 25, "tertiary", 21, 16],
+        19, ["match", ["get", "class"], "motorway", 130, "trunk", 116, "primary", 98, "secondary", 76, "tertiary", 62, 46],
+        21, ["match", ["get", "class"], "motorway", 450, "trunk", 400, "primary", 340, "secondary", 260, "tertiary", 210, 155]
+      ]
+    ],
+    "line-opacity": 0.95
+  }
+},
+{
+  "id": "roads",
+  "type": "line",
+  "source": "bake-kazakhstan",
+  "source-layer": "transportation",
+  "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+  },
+  "paint": {
+    "line-color": [
+      "match",
+      ["get", "class"],
+      "motorway", "#C9D5E1",
+      "trunk", "#D2DBE4",
+      "primary", "#DCE3EA",
+      "secondary", "#E2E7EC",
+      "tertiary", "#E8ECF0",
+      "minor", "#F7F9FB",
+      "service", "#F2F5F7",
+      "#E4E9EE"
+    ],
+    "line-width": [
+      "case",
+      [
+        "all",
+        [
+          "in",
+          ["get", "class"],
+          ["literal", ["motorway", "trunk", "primary", "secondary"]]
         ],
-        "line-width": [
-          "*",
-          [
-            "case",
-            [
-              "all",
-              [
-                "in",
-                [
-                  "get",
-                  "class"
-                ],
-                [
-                  "literal",
-                  [
-                    "motorway",
-                    "trunk",
-                    "primary",
-                    "secondary"
-                  ]
-                ]
-              ],
-              [
-                "==",
-                [
-                  "get",
-                  "oneway"
-                ],
-                true
-              ]
-            ],
-            [
-              "interpolate",
-              [
-                "exponential",
-                2
-              ],
-              [
-                "zoom"
-              ],
-              12,
-              0.45,
-              17,
-              [
-                "match",
-                [
-                  "get",
-                  "class"
-                ],
-                "motorway",
-                15,
-                "trunk",
-                14,
-                "primary",
-                12,
-                "secondary",
-                9,
-                8
-              ],
-              19,
-              [
-                "match",
-                [
-                  "get",
-                  "class"
-                ],
-                "motorway",
-                24,
-                "trunk",
-                21,
-                "primary",
-                18,
-                "secondary",
-                14,
-                12
-              ],
-              21,
-              [
-                "match",
-                [
-                  "get",
-                  "class"
-                ],
-                "motorway",
-                30,
-                "trunk",
-                27,
-                "primary",
-                23,
-                "secondary",
-                17,
-                15
-              ]
-            ],
-            [
-              "interpolate",
-              [
-                "exponential",
-                2
-              ],
-              [
-                "zoom"
-              ],
-              5,
-              [
-                "match",
-                [
-                  "get",
-                  "class"
-                ],
-                "motorway",
-                1.3,
-                "trunk",
-                1.1,
-                "primary",
-                0.85,
-                0.45
-              ],
-              12,
-              [
-                "match",
-                [
-                  "get",
-                  "class"
-                ],
-                "motorway",
-                7,
-                "trunk",
-                6.2,
-                "primary",
-                5.2,
-                "secondary",
-                3.7,
-                "tertiary",
-                3,
-                2.1
-              ],
-              17,
-              [
-                "match",
-                [
-                  "get",
-                  "class"
-                ],
-                "motorway",
-                12,
-                "trunk",
-                10.8,
-                "primary",
-                9.4,
-                "secondary",
-                6.7,
-                "tertiary",
-                5.6,
-                4
-              ],
-              19,
-              [
-                "match",
-                [
-                  "get",
-                  "class"
-                ],
-                "motorway",
-                18,
-                "trunk",
-                15.8,
-                "primary",
-                13.5,
-                "secondary",
-                9.2,
-                "tertiary",
-                7.5,
-                5.6
-              ],
-              21,
-              [
-                "match",
-                [
-                  "get",
-                  "class"
-                ],
-                "motorway",
-                23,
-                "trunk",
-                20.5,
-                "primary",
-                17,
-                "secondary",
-                11.5,
-                "tertiary",
-                9.5,
-                7.4
-              ]
-            ]
-          ],
-          1.35
-        ],
-        "line-opacity": 0.96
-      }
-    },
+        ["==", ["get", "oneway"], true]
+      ],
+      [
+        "interpolate",
+        ["exponential", 2],
+        ["zoom"],
+        12, 1.5,
+        15, ["match", ["get", "class"], "motorway", 9, "trunk", 8, "primary", 7, "secondary", 5.5, 4.5],
+        17, ["match", ["get", "class"], "motorway", 28, "trunk", 25, "primary", 22, "secondary", 17, 14],
+        19, ["match", ["get", "class"], "motorway", 98, "trunk", 88, "primary", 76, "secondary", 60, 50],
+        21, ["match", ["get", "class"], "motorway", 366, "trunk", 326, "primary", 286, "secondary", 226, 186]
+      ],
+      [
+        "interpolate",
+        ["exponential", 2],
+        ["zoom"],
+        5, ["match", ["get", "class"], "motorway", 1.3, "trunk", 1.1, "primary", 0.85, 0.45],
+        12, ["match", ["get", "class"], "motorway", 7, "trunk", 6.2, "primary", 5.2, "secondary", 3.7, "tertiary", 3, 2.1],
+        15, ["match", ["get", "class"], "motorway", 12, "trunk", 10.5, "primary", 8.5, "secondary", 6.5, "tertiary", 5.0, 3.5],
+        17, ["match", ["get", "class"], "motorway", 36, "trunk", 32, "primary", 26, "secondary", 19, "tertiary", 15, 10],
+        19, ["match", ["get", "class"], "motorway", 120, "trunk", 106, "primary", 88, "secondary", 66, "tertiary", 52, 36],
+        21, ["match", ["get", "class"], "motorway", 436, "trunk", 386, "primary", 326, "secondary", 246, "tertiary", 196, 141]
+      ]
+    ],
+    "line-opacity": 0.98
+  }
+},
     {
       "id": "pedestrian-ways-casing",
       "type": "line",
