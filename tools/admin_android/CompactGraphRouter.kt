@@ -495,7 +495,15 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
             roadName.isNotBlank() &&
                 (roadName.contains(wanted, ignoreCase = true) || wanted.contains(roadName, ignoreCase = true))
         }
-        val pool = if (matching.isNotEmpty()) matching else if (wanted == null) values else emptyList()
+        // A selected address may name a building or district rather than the
+        // nearest routable carriageway. Prefer matching street edges, but do not
+        // block routing when no edge carries that exact name: route to the
+        // nearest reachable road and let the route search find a legal approach.
+        val pool = if (matching.isNotEmpty()) {
+            matching + values.filter { candidate -> matching.none { it.first.edgeIndex == candidate.first.edgeIndex } }
+        } else {
+            values
+        }
         return pool.sortedBy { it.second }.take(limit).map { it.first }
     }
 
