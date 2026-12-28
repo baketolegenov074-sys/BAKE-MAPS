@@ -395,6 +395,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       await _updateNavigationProgress(position);
     }
     await _drawUserLocation();
+    if (_isNavigating) {
+      await _drawRouteLine(remainingOnly: true);
+    }
     await _followUserCamera(position);
   }
 
@@ -495,6 +498,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     return bestPoint;
   }
 
+  int _markerAnimationId = 0;
+
   Future<void> _updateNavigationMarker(Position position, {LatLng? forcedPoint}) async {
     final controller = _mapController;
     if (controller == null || !_mapLoaded) return;
@@ -545,20 +550,37 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       }
     }
     _previousGpsPoint = rawPoint;
+    final previousMarker = _lastMarkerPoint;
     _lastMarkerPoint = point;
-    final options = SymbolOptions(
-      geometry: point,
-      iconImage: 'bake_navigation_arrow',
-      iconSize: 1.90,
-      // During navigation the map follows the route; keep the bird pointing
-      // toward the top of the screen instead of applying route bearing twice.
-      iconRotate: _isNavigating ? 0 : _navigationBearing,
-      iconAnchor: 'center',
-    );
-    if (_navigationSymbol == null) {
-      _navigationSymbol = await controller.addSymbol(options);
-    } else {
-      await controller.updateSymbol(_navigationSymbol, options);
+    final animationId = ++_markerAnimationId;
+    final bearing = _isNavigating ? 0.0 : _navigationBearing;
+    Future<void> updateAt(LatLng location) async {
+      final options = SymbolOptions(
+        geometry: location,
+        iconImage: 'bake_navigation_arrow',
+        iconSize: 1.90,
+        iconRotate: bearing,
+        iconAnchor: 'center',
+      );
+      if (_navigationSymbol == null) {
+        _navigationSymbol = await controller.addSymbol(options);
+      } else {
+        await controller.updateSymbol(_navigationSymbol, options);
+      }
+    }
+    if (forcedPoint != null || previousMarker == null || !_isNavigating) {
+      await updateAt(point);
+      return;
+    }
+    const frames = 8;
+    for (var frame = 1; frame <= frames; frame++) {
+      if (!mounted || animationId != _markerAnimationId) return;
+      final t = frame / frames;
+      await updateAt(LatLng(
+        previousMarker.latitude + (point.latitude - previousMarker.latitude) * t,
+        previousMarker.longitude + (point.longitude - previousMarker.longitude) * t,
+      ));
+      if (frame < frames) await Future<void>.delayed(const Duration(milliseconds: 45));
     }
   }
 
@@ -1326,7 +1348,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     }
   }
 
-  Future<void> _drawRouteLine({int? requestId}) async {
+  Future<void> _drawRouteLine({int? requestId, bool remainingOnly = false}) async {
     final controller = _mapController;
     if (controller == null || !_mapLoaded || _routePoints.length < 2) return;
 
@@ -1402,13 +1424,20 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       );
     }
 
+    final routeCoordinates = remainingOnly && _isNavigating
+        ? <LatLng>[
+            if (_lastMarkerPoint != null) _lastMarkerPoint!,
+            ..._routePoints.skip((_routeProgressIndex + 1).clamp(0, _routePoints.length)),
+          ]
+        : _routePoints;
+    if (routeCoordinates.length < 2) return;
     final features = <Map<String, dynamic>>[
       {
         'type': 'Feature',
         'properties': {'kind': 'route'},
         'geometry': {
           'type': 'LineString',
-          'coordinates': _routePoints.map((point) => [
+          'coordinates': routeCoordinates.map((point) => [
             point.longitude,
             point.latitude,
           ]).toList(),
@@ -1569,6 +1598,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _isNavigating = true;
       _navigationStepIndex = _navigationSteps.length > 1 ? 1 : 0;
     });
+    try { await _routerChannel.invokeMethod('setNavigationScreenOn', true); } catch (_) {}
     await _updateNavigationProgress(_currentPosition!);
     await _drawUserLocation();
     await _followUserCamera(_currentPosition!);
@@ -1582,6 +1612,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _navigationInstruction = '';
       _navigationStepIndex = 0;
     });
+    _markerAnimationId++;
+    try { await _routerChannel.invokeMethod('setNavigationScreenOn', false); } catch (_) {}
   }
 
   Future<void> _updateNavigationProgress(Position position) async {
