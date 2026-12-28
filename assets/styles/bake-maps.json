@@ -139,12 +139,38 @@
         "line-width": [
           "case",
           [
-            "==",
+            "all",
             [
-              "get",
-              "oneway"
+              "==",
+              [
+                "get",
+                "oneway"
+              ],
+              true
             ],
-            true
+            [
+              ">=",
+              [
+                "zoom"
+              ],
+              17
+            ],
+            [
+              "match",
+              [
+                "get",
+                "class"
+              ],
+              "motorway",
+              true,
+              "trunk",
+              true,
+              "primary",
+              true,
+              "secondary",
+              true,
+              false
+            ]
           ],
           [
             "interpolate",
@@ -170,90 +196,7 @@
               20,
               "secondary",
               16,
-              [
-                "interpolate",
-                [
-                  "linear"
-                ],
-                [
-                  "zoom"
-                ],
-                16,
-                [
-                  "match",
-                  [
-                    "get",
-                    "class"
-                  ],
-                  "motorway",
-                  10.2,
-                  "trunk",
-                  9.2,
-                  "primary",
-                  8,
-                  "secondary",
-                  6.7,
-                  "tertiary",
-                  5.6,
-                  "minor",
-                  4,
-                  "residential",
-                  4,
-                  "service",
-                  3.2,
-                  3.2
-                ],
-                19,
-                [
-                  "match",
-                  [
-                    "get",
-                    "class"
-                  ],
-                  "motorway",
-                  15.5,
-                  "trunk",
-                  13.5,
-                  "primary",
-                  11.5,
-                  "secondary",
-                  9.2,
-                  "tertiary",
-                  7.5,
-                  "minor",
-                  5.6,
-                  "residential",
-                  5.6,
-                  "service",
-                  4.8,
-                  3.2
-                ],
-                22,
-                [
-                  "match",
-                  [
-                    "get",
-                    "class"
-                  ],
-                  "motorway",
-                  22,
-                  "trunk",
-                  19,
-                  "primary",
-                  16,
-                  "secondary",
-                  12.8,
-                  "tertiary",
-                  10.5,
-                  "minor",
-                  8.2,
-                  "residential",
-                  8.2,
-                  "service",
-                  6.8,
-                  3.2
-                ]
-              ]
+              0
             ],
             19,
             [
@@ -270,90 +213,7 @@
               57,
               "secondary",
               43,
-              [
-                "interpolate",
-                [
-                  "linear"
-                ],
-                [
-                  "zoom"
-                ],
-                16,
-                [
-                  "match",
-                  [
-                    "get",
-                    "class"
-                  ],
-                  "motorway",
-                  10.2,
-                  "trunk",
-                  9.2,
-                  "primary",
-                  8,
-                  "secondary",
-                  6.7,
-                  "tertiary",
-                  5.6,
-                  "minor",
-                  4,
-                  "residential",
-                  4,
-                  "service",
-                  3.2,
-                  3.2
-                ],
-                19,
-                [
-                  "match",
-                  [
-                    "get",
-                    "class"
-                  ],
-                  "motorway",
-                  15.5,
-                  "trunk",
-                  13.5,
-                  "primary",
-                  11.5,
-                  "secondary",
-                  9.2,
-                  "tertiary",
-                  7.5,
-                  "minor",
-                  5.6,
-                  "residential",
-                  5.6,
-                  "service",
-                  4.8,
-                  3.2
-                ],
-                22,
-                [
-                  "match",
-                  [
-                    "get",
-                    "class"
-                  ],
-                  "motorway",
-                  22,
-                  "trunk",
-                  19,
-                  "primary",
-                  16,
-                  "secondary",
-                  12.8,
-                  "tertiary",
-                  10.5,
-                  "minor",
-                  8.2,
-                  "residential",
-                  8.2,
-                  "service",
-                  6.8,
-                  3.2
-                ]
-              ]
+              0
             ],
             21,
             [
@@ -370,90 +230,7 @@
               188,
               "secondary",
               138,
-              [
-                "interpolate",
-                [
-                  "linear"
-                ],
-                [
-                  "zoom"
-                ],
-                16,
-                [
-                  "match",
-                  [
-                    "get",
-                    "class"
-                  ],
-                  "motorway",
-                  10.2,
-                  "trunk",
-                  9.2,
-                  "primary",
-                  8,
-                  "secondary",
-                  6.7,
-                  "tertiary",
-                  5.6,
-                  "minor",
-                  4,
-                  "residential",
-                  4,
-                  "service",
-                  3.2,
-                  3.2
-                ],
-                19,
-                [
-                  "match",
-                  [
-                    "get",
-                    "class"
-                  ],
-                  "motorway",
-                  15.5,
-                  "trunk",
-                  13.5,
-                  "primary",
-                  11.5,
-                  "secondary",
-                  9.2,
-                  "tertiary",
-                  7.5,
-                  "minor",
-                  5.6,
-                  "residential",
-                  5.6,
-                  "service",
-                  4.8,
-                  3.2
-                ],
-                22,
-                [
-                  "match",
-                  [
-                    "get",
-                    "class"
-                  ],
-                  "motorway",
-                  22,
-                  "trunk",
-                  19,
-                  "primary",
-                  16,
-                  "secondary",
-                  12.8,
-                  "tertiary",
-                  10.5,
-                  "minor",
-                  8.2,
-                  "residential",
-                  8.2,
-                  "service",
-                  6.8,
-                  3.2
-                ]
-              ]
+              0
             ]
           ],
           [
@@ -480,7 +257,7 @@
               "secondary",
               8.5,
               "tertiary",
-              7.3999999999999995,
+              7.4,
               "minor",
               5.8,
               "residential",
@@ -507,9 +284,9 @@
               "tertiary",
               9.3,
               "minor",
-              7.3999999999999995,
+              7.4,
               "residential",
-              7.3999999999999995,
+              7.4,
               "service",
               6.6,
               4.8
@@ -528,7 +305,7 @@
               "primary",
               17.8,
               "secondary",
-              14.600000000000001,
+              14.6,
               "tertiary",
               12.3,
               "minor",
@@ -575,12 +352,38 @@
         "line-width": [
           "case",
           [
-            "==",
+            "all",
             [
-              "get",
-              "oneway"
+              "==",
+              [
+                "get",
+                "oneway"
+              ],
+              true
             ],
-            true
+            [
+              ">=",
+              [
+                "zoom"
+              ],
+              17
+            ],
+            [
+              "match",
+              [
+                "get",
+                "class"
+              ],
+              "motorway",
+              true,
+              "trunk",
+              true,
+              "primary",
+              true,
+              "secondary",
+              true,
+              false
+            ]
           ],
           [
             "interpolate",
@@ -606,90 +409,7 @@
               17,
               "secondary",
               13,
-              [
-                "interpolate",
-                [
-                  "linear"
-                ],
-                [
-                  "zoom"
-                ],
-                16,
-                [
-                  "match",
-                  [
-                    "get",
-                    "class"
-                  ],
-                  "motorway",
-                  10.2,
-                  "trunk",
-                  9.2,
-                  "primary",
-                  8,
-                  "secondary",
-                  6.7,
-                  "tertiary",
-                  5.6,
-                  "minor",
-                  4,
-                  "residential",
-                  4,
-                  "service",
-                  3.2,
-                  3.2
-                ],
-                19,
-                [
-                  "match",
-                  [
-                    "get",
-                    "class"
-                  ],
-                  "motorway",
-                  15.5,
-                  "trunk",
-                  13.5,
-                  "primary",
-                  11.5,
-                  "secondary",
-                  9.2,
-                  "tertiary",
-                  7.5,
-                  "minor",
-                  5.6,
-                  "residential",
-                  5.6,
-                  "service",
-                  4.8,
-                  3.2
-                ],
-                22,
-                [
-                  "match",
-                  [
-                    "get",
-                    "class"
-                  ],
-                  "motorway",
-                  22,
-                  "trunk",
-                  19,
-                  "primary",
-                  16,
-                  "secondary",
-                  12.8,
-                  "tertiary",
-                  10.5,
-                  "minor",
-                  8.2,
-                  "residential",
-                  8.2,
-                  "service",
-                  6.8,
-                  3.2
-                ]
-              ]
+              0
             ],
             19,
             [
@@ -706,90 +426,7 @@
               54,
               "secondary",
               40,
-              [
-                "interpolate",
-                [
-                  "linear"
-                ],
-                [
-                  "zoom"
-                ],
-                16,
-                [
-                  "match",
-                  [
-                    "get",
-                    "class"
-                  ],
-                  "motorway",
-                  10.2,
-                  "trunk",
-                  9.2,
-                  "primary",
-                  8,
-                  "secondary",
-                  6.7,
-                  "tertiary",
-                  5.6,
-                  "minor",
-                  4,
-                  "residential",
-                  4,
-                  "service",
-                  3.2,
-                  3.2
-                ],
-                19,
-                [
-                  "match",
-                  [
-                    "get",
-                    "class"
-                  ],
-                  "motorway",
-                  15.5,
-                  "trunk",
-                  13.5,
-                  "primary",
-                  11.5,
-                  "secondary",
-                  9.2,
-                  "tertiary",
-                  7.5,
-                  "minor",
-                  5.6,
-                  "residential",
-                  5.6,
-                  "service",
-                  4.8,
-                  3.2
-                ],
-                22,
-                [
-                  "match",
-                  [
-                    "get",
-                    "class"
-                  ],
-                  "motorway",
-                  22,
-                  "trunk",
-                  19,
-                  "primary",
-                  16,
-                  "secondary",
-                  12.8,
-                  "tertiary",
-                  10.5,
-                  "minor",
-                  8.2,
-                  "residential",
-                  8.2,
-                  "service",
-                  6.8,
-                  3.2
-                ]
-              ]
+              0
             ],
             21,
             [
@@ -806,90 +443,7 @@
               185,
               "secondary",
               135,
-              [
-                "interpolate",
-                [
-                  "linear"
-                ],
-                [
-                  "zoom"
-                ],
-                16,
-                [
-                  "match",
-                  [
-                    "get",
-                    "class"
-                  ],
-                  "motorway",
-                  10.2,
-                  "trunk",
-                  9.2,
-                  "primary",
-                  8,
-                  "secondary",
-                  6.7,
-                  "tertiary",
-                  5.6,
-                  "minor",
-                  4,
-                  "residential",
-                  4,
-                  "service",
-                  3.2,
-                  3.2
-                ],
-                19,
-                [
-                  "match",
-                  [
-                    "get",
-                    "class"
-                  ],
-                  "motorway",
-                  15.5,
-                  "trunk",
-                  13.5,
-                  "primary",
-                  11.5,
-                  "secondary",
-                  9.2,
-                  "tertiary",
-                  7.5,
-                  "minor",
-                  5.6,
-                  "residential",
-                  5.6,
-                  "service",
-                  4.8,
-                  3.2
-                ],
-                22,
-                [
-                  "match",
-                  [
-                    "get",
-                    "class"
-                  ],
-                  "motorway",
-                  22,
-                  "trunk",
-                  19,
-                  "primary",
-                  16,
-                  "secondary",
-                  12.8,
-                  "tertiary",
-                  10.5,
-                  "minor",
-                  8.2,
-                  "residential",
-                  8.2,
-                  "service",
-                  6.8,
-                  3.2
-                ]
-              ]
+              0
             ]
           ],
           [
