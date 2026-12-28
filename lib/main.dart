@@ -257,6 +257,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   bool _isGettingLocation = false;
   LatLng? _selectedPoint;
   String _selectedAddress = '';
+  String _selectedRoadName = '';
   double? _routeDistanceKm;
   double? _routeDurationMinutes;
   bool _isResolvingPoint = false;
@@ -815,7 +816,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   }
 
 
-  Future<void> _handleMapTap(LatLng coordinates) async => _showSelectedPoint(coordinates);
+  Future<void> _handleMapTap(LatLng coordinates) async {
+    await _showSelectedPoint(coordinates);
+  }
 
   String _tappedStreetLabel(Map<String, dynamic> properties) {
     final displayTitle = (properties['display_title'] ?? '').toString().trim();
@@ -1235,13 +1238,14 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (rebuildRoute && mounted) await _buildRoute();
   }
 
-  Future<void> _showSelectedPoint(LatLng point, {String? address}) async {
+  Future<void> _showSelectedPoint(LatLng point, {String? address, String? roadName}) async {
     if (!mounted) return;
     _routeRequestId++;
     await _clearRouteLine();
     setState(() {
       _selectedPoint = point;
       _selectedAddress = address ?? 'Определяем адрес…';
+      _selectedRoadName = roadName ?? '';
       _routeDistanceKm = null;
       _routeDurationMinutes = null;
       _routePoints = [];
@@ -1264,6 +1268,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (!mounted) return;
     setState(() {
       _selectedAddress = label ?? 'Улица не найдена рядом с точкой';
+      _selectedRoadName = label?.split(',').first.trim() ?? '';
       _isResolvingPoint = false;
     });
   }
@@ -1495,7 +1500,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       final result = await _routerChannel.invokeMapMethod<String, dynamic>('buildRoute', {
         'startLat': origin.latitude, 'startLon': origin.longitude,
         'endLat': destination.latitude, 'endLon': destination.longitude,
-        'endRoadName': _selectedAddress,
+        'endRoadName': _selectedRoadName,
         'startBearing': origin.heading.isFinite && origin.speed >= 0.8 ? origin.heading : null,
         'startSpeedKmh': (origin.speed * 3.6).clamp(0.0, 250.0),
       });
@@ -1640,6 +1645,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       setState(() {
         _selectedPoint = null;
         _selectedAddress = '';
+        _selectedRoadName = '';
         _routeDistanceKm = null;
         _routeDurationMinutes = null;
         _routePoints = [];
@@ -1682,7 +1688,17 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _searchController.text = _addressLabel(feature);
       _addressResults = [];
     });
-    await _showSelectedPoint(LatLng(latitude, longitude), address: _addressLabel(feature));
+    final properties = feature['properties'] as Map<String, dynamic>? ?? {};
+    final address = properties['address'] is Map
+        ? properties['address'] as Map<String, dynamic>
+        : properties;
+    final roadName = (address['road'] ?? address['street'] ??
+        properties['road'] ?? properties['street'] ?? '').toString().trim();
+    await _showSelectedPoint(
+      LatLng(latitude, longitude),
+      address: _addressLabel(feature),
+      roadName: roadName,
+    );
   }
 
   void _onMapCreated(MapLibreMapController controller) {
