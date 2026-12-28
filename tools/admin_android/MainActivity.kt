@@ -40,9 +40,29 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(engine)
         MethodChannel(engine.dartExecutor.binaryMessenger, ROUTER_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
-                // Automatic graph discovery/loading is intentionally disabled.
-                // X1 is loaded only after the user presses the manual import button.
-                "initRouter" -> result.success(mapOf("ready" to false))
+                // The user selects BAKEIDX1 once. Keep the file in filesDir and
+                // reopen it automatically whenever Android recreates the activity.
+                "initRouter" -> routerScope.launch {
+                    val ready = withContext(Dispatchers.IO) {
+                        try {
+                            if (compactRouter.isReady()) {
+                                true
+                            } else {
+                                val savedGraph = File(filesDir, "kazakhstan.bri")
+                                if (!savedGraph.isFile || savedGraph.length() < 41L) {
+                                    false
+                                } else {
+                                    compactRouter.openBundledFile(savedGraph)
+                                    compactRouter.isReady()
+                                }
+                            }
+                        } catch (_: Exception) {
+                            try { compactRouter.close() } catch (_: Exception) {}
+                            false
+                        }
+                    }
+                    result.success(mapOf("ready" to ready))
+                }
                 "pickAndImportGraph" -> {
                     if (pendingGraph != null) result.error("BUSY", "Выбор графа уже открыт", null)
                     else {
