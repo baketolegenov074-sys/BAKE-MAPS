@@ -172,7 +172,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         // is not necessarily reachable from the legal carriageway side.
         if (forcedEndSnap == null) {
             val endCandidates = snapToRoadCandidates(
-                endLat, endLon, 180.0, preferredRoadName = endRoadName, limit = 8
+                endLat, endLon, 180.0, preferredRoadName = endRoadName, limit = 16
             )
             val reachable = endCandidates.mapNotNull { candidate ->
                 try {
@@ -190,8 +190,12 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
                     null
                 }
             }
-            return reachable.minByOrNull { it.distanceMeters }
-                ?: error("Нет законного подъезда к точке назначения по выбранной улице")
+            return reachable.minByOrNull { route ->
+                val endSpeed = route.segmentSpeedsKmh.lastOrNull() ?: 0
+                route.distanceMeters.toDouble() +
+                    (route.endSnapDistanceMeters ?: 0.0) +
+                    roadPreferencePenaltyMeters(endSpeed)
+            } ?: error("Нет законного подъезда к точке назначения по выбранной улице")
         }
         val endSnap = forcedEndSnap
         // Both endpoints must snap to directed graph edges; never connect by straight-line nearest-node fallback.
@@ -251,10 +255,13 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
                 val edgeLon = (data.getDouble(fromBase + 16) + data.getDouble(toBase + 16)) * 0.5
                 val speed = normalizeSpeedKmh(data.getShort(edgeBase + 8).toInt() and 0xffff, edgeLat, edgeLon)
                 if (speed == 0) continue
+                // Car routing must strongly prefer mapped motor roads over
+                // service/track links commonly used for shoulders and access strips.
+                // Keep them available only when they are genuinely needed.
                 val roadClassPenalty = when {
-                    !preferMajorRoads -> 1.0
-                    speed <= 20 -> 3.5
-                    speed <= 40 -> 1.8
+                    speed <= 20 -> 4.0
+                    speed <= 30 -> 1.8
+                    preferMajorRoads && speed <= 40 -> 1.25
                     else -> 1.0
                 }
                 val nextCost = current.cost + (distance * roadClassPenalty).roundToLong()
@@ -470,7 +477,8 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
                     val wantedName = preferredRoadName?.trim()?.takeIf { it.isNotEmpty() }
                     val nameMatches = wantedName == null || (roadName.isNotBlank() && (roadName.contains(wantedName, ignoreCase = true) || wantedName.contains(roadName, ignoreCase = true)))
                     val namePenalty = if (nameMatches) 0.0 else 1000.0
-                    val score = distance + (if (useDirection) directionDifference * 0.35 else 0.0) + namePenalty
+                    val speedPenalty = roadPreferencePenaltyMeters(speed)
+                    val score = distance + (if (useDirection) directionDifference * 0.35 else 0.0) + speedPenalty + namePenalty
                     val snapLat = latitude + Math.toDegrees(py / 6_371_000.0)
                     val snapLon = longitude + Math.toDegrees(px / (6_371_000.0 * cosLat))
                     val snap = RoadSnap(snapLat, snapLon, segmentBearing, distance, node, target, fraction, edgeIndex, data.getInt(edgeBase + 4).toLong() and 0xffffffffL, speed, roadNameIndex)
@@ -482,9 +490,21 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         }
         val wanted = preferredRoadName?.trim()?.takeIf { it.isNotEmpty() }
         val values = candidates.values.toList()
-        val matching = if (wanted == null) values else values.filter { (_, score) -> score < maxDistanceMeters }
+        val matching = if (wanted == null) values else values.filter { (snap, _) ->
+            val roadName = names.getOrNull(snap.nameIndex).orEmpty()
+            roadName.isNotBlank() &&
+                (roadName.contains(wanted, ignoreCase = true) || wanted.contains(roadName, ignoreCase = true))
+        }
         val pool = if (matching.isNotEmpty()) matching else if (wanted == null) values else emptyList()
         return pool.sortedBy { it.second }.take(limit).map { it.first }
+    }
+
+    /** Penalty in equivalent metres: prefer proper motor-road edges to service/track links. */
+    private fun roadPreferencePenaltyMeters(speedKmh: Int): Double = when {
+        speedKmh <= 0 -> 1000.0
+        speedKmh <= 20 -> 120.0
+        speedKmh <= 30 -> 35.0
+        else -> 0.0
     }
 
     @Synchronized
