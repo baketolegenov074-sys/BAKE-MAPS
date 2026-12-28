@@ -247,6 +247,19 @@ class BakeOfflineGeocoder {
       final distance=_rowDistance(road,lat,lon);
       if(distance<=nearestDistance){nearestDistance=distance;nearestRoad=road;}
     }
+    // Preserve the actual house or POI at the tapped coordinates.
+    // A nearby road is address context, not a replacement for the destination.
+    final exact=await _nearby(db,lat,lon,60,['house','poi']);
+    final nearestObject=_nearest(exact,lat,lon,60);
+    if(nearestObject!=null) {
+      final properties=nearestObject['properties'] as Map<String,dynamic>;
+      if(nearestRoad!=null) {
+        properties['street'] ??= nearestRoad['name']?.toString() ?? '';
+        properties['address'] ??= nearestRoad['name']?.toString() ?? '';
+      }
+      return nearestObject;
+    }
+
     if(nearestRoad!=null) {
       final road=Map<String,Object?>.from(nearestRoad);
       road['kind']='street'; road['lat']=lat; road['lon']=lon;
@@ -255,10 +268,7 @@ class BakeOfflineGeocoder {
       (feature['properties'] as Map<String,dynamic>)['distance_m']=nearestDistance;
       return feature;
     }
-
-    // Only use an exact house/POI when no nearby road geometry was found.
-    final exact=await _nearby(db,lat,lon,60,['house','poi']);
-    return _nearest(exact,lat,lon,60);
+    return null;
   }
 
   Future<List<Map<String,Object?>>> _nearby(sqlite.Database db,double lat,double lon,double radius,List<String> types) async {
