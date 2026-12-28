@@ -658,13 +658,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       ...offlineResults,
     ];
     if (!mounted) return;
-    if (localResults.isNotEmpty) {
-      if (mounted) setState(() {
-        _addressResults = localResults;
-        _isSearchingAddress = false;
-      });
-      return;
-    }
     final photonQuery = _normalizeMicrodistrictQuery(query);
     setState(() => _addressResults = []);
     if (!await _hasInternetAccess()) {
@@ -673,7 +666,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     }
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
     try {
-      var merged = <Map<String, dynamic>>[];
+      var merged = <Map<String, dynamic>>[...localResults];
       var photonResultsWereEmpty = true;
       try {
         final uri = Uri.https('photon.komoot.io', '/api/', {
