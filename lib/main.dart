@@ -503,7 +503,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     return bestPoint;
   }
 
-  int _markerAnimationId = 0;
   Timer? _birdFrameTimer;
   LatLng? _birdAnimationStart;
   LatLng? _birdAnimationTarget;
@@ -1687,7 +1686,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _navigationInstruction = '';
       _navigationStepIndex = 0;
     });
-    _markerAnimationId++;
     _birdFrameTimer?.cancel();
     _birdFrameTimer = null;
     _birdAnimationStart = null;
