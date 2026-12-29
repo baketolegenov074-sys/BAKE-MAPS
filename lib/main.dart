@@ -618,7 +618,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
     final elapsed = DateTime.now().difference(startedAt).inMicroseconds;
     final duration = _birdAnimationDuration.inMicroseconds;
-    final t = (elapsed / duration).clamp(0.0, 1.0);
+    final t = (elapsed / duration).clamp(0.0, 1.0).toDouble();
     // Smoothstep avoids abrupt acceleration at either end of each GPS segment.
     final eased = t * t * (3.0 - 2.0 * t);
     final framePoint = LatLng(
