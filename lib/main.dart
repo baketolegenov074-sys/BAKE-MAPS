@@ -727,6 +727,13 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     }
     _previousGpsPoint = rawPoint;
 
+    if (_isNavigating && forcedPoint == null && _lastMarkerPoint != null) {
+      // A live GPS fix only resets the prediction anchor; it must not teleport
+      // the visible symbol to the raw fix. The frame loop renders the corrected estimate.
+      _acceptBirdGpsFix(position, point);
+      return;
+    }
+
     final options = SymbolOptions(
       geometry: point,
       iconImage: 'bake_navigation_arrow',
