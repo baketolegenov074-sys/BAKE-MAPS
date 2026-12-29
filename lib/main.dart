@@ -559,31 +559,47 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   LatLng _snapBirdToRemainingRoute(LatLng position) {
     if (_routePoints.length < 2) return position;
-    final first = _birdRouteSegmentIndex.clamp(0, _routePoints.length - 2);
-    final cosLat = math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
-    var bestDistance = double.infinity;
-    var bestIndex = first;
+
+    // Keep the bird on the same local stretch of the active route. Searching
+    // the entire remaining route lets GPS noise jump it to a later parallel
+    // road or the far side of a loop.
+    final lastSegment = _birdRouteSegmentIndex
+        .clamp(0, _routePoints.length - 2).toInt();
+    final first = math.max(0, lastSegment - 8).toInt();
+    final last = math.min(_routePoints.length - 2, lastSegment + 45).toInt();
+    final latScale = 111320.0;
+    final lonScale = 111320.0 *
+        math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
+    var bestScore = double.infinity;
+    var bestIndex = lastSegment;
     var bestT = 0.0;
-    for (var i = first; i < _routePoints.length - 1; i++) {
+
+    for (var i = first; i <= last; i++) {
       final a = _routePoints[i];
       final b = _routePoints[i + 1];
-      final ax = (a.longitude - position.longitude) * 111320.0 * cosLat;
-      final ay = (a.latitude - position.latitude) * 110540.0;
-      final bx = (b.longitude - position.longitude) * 111320.0 * cosLat;
-      final by = (b.latitude - position.latitude) * 110540.0;
+      final ax = (a.longitude - position.longitude) * lonScale;
+      final ay = (a.latitude - position.latitude) * latScale;
+      final bx = (b.longitude - position.longitude) * lonScale;
+      final by = (b.latitude - position.latitude) * latScale;
       final dx = bx - ax;
       final dy = by - ay;
-      final denominator = dx * dx + dy * dy;
-      final t = denominator <= 0.0001
+      final lengthSquared = dx * dx + dy * dy;
+      final t = lengthSquared < 0.01
           ? 0.0
-          : (-(ax * dx + ay * dy) / denominator).clamp(0.0, 1.0);
-      final distance = math.sqrt(math.pow(ax + t * dx, 2) + math.pow(ay + t * dy, 2));
-      if (distance < bestDistance) {
-        bestDistance = distance;
+          : (-(ax * dx + ay * dy) / lengthSquared).clamp(0.0, 1.0);
+      final px = ax + t * dx;
+      final py = ay + t * dy;
+      final distance = math.sqrt(px * px + py * py);
+      final continuityPenalty = math.max(0, lastSegment - i) * 1.5 +
+          math.max(0, i - lastSegment - 24) * 0.08;
+      final score = distance + continuityPenalty;
+      if (score < bestScore) {
+        bestScore = score;
         bestIndex = i;
         bestT = t;
       }
     }
+
     _birdRouteSegmentIndex = bestIndex;
     final a = _routePoints[bestIndex];
     final b = _routePoints[bestIndex + 1];
@@ -653,7 +669,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     }
     final raw = _birdPositionAt(now);
     if (raw == null) return;
+    final previousSegment = _birdRouteSegmentIndex;
     final point = _snapBirdToRemainingRoute(raw);
+    final routeSegmentChanged = _birdRouteSegmentIndex != previousSegment;
     _birdFrameInFlight = true;
     try {
       final options = SymbolOptions(
@@ -669,7 +687,11 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         await controller.updateSymbol(_navigationSymbol, options);
       }
       _lastMarkerPoint = point;
-      await _drawRouteLine(remainingOnly: true);
+      // Route geometry changes only when the bird crosses into another
+      // route segment, not on every animation frame.
+      if (routeSegmentChanged) {
+        await _drawRouteLine(remainingOnly: true);
+      }
     } catch (_) {
       // Keep the last confirmed marker position on transient MapLibre errors.
     } finally {
@@ -1722,6 +1744,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       }).toList();
       if (points.length < 2) throw Exception('Маршрут содержит недостаточно точек');
       _routePoints = points;
+      _routeProgressIndex = 0;
+      _birdRouteSegmentIndex = 0;
       // Use the router's exact snapped start coordinate for the bird too.
       // This guarantees the green route begins at the displayed vehicle point.
       await _updateNavigationMarker(origin, forcedPoint: points.first);
@@ -1801,6 +1825,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     // from it for off-route detection; do not let raw GPS move progress
     // backwards onto a parallel street.
     final snapped = _snapPositionToActiveRoute(position);
+    _birdRouteSegmentIndex = math.max(
+      _birdRouteSegmentIndex,
+      _routeProgressIndex,
+    ).clamp(0, _routePoints.length - 2).toInt();
     final nearestDistance = Geolocator.distanceBetween(
       position.latitude, position.longitude,
       snapped.latitude, snapped.longitude,
