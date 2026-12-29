@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:geolocator/geolocator.dart';
@@ -541,8 +542,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   LatLng? _birdPositionAt(int nowMs) {
     final anchor = _birdGpsAnchor;
     if (anchor == null) return _lastMarkerPoint;
-    final horizon = (_birdGpsFixIntervalMs + 400).clamp(0, 1500);
-    final age = (nowMs - _birdGpsAnchorElapsedMs).clamp(0, horizon);
+    final horizon = (_birdGpsFixIntervalMs + 400).clamp(0, 1500).toInt();
+    final age = (nowMs - _birdGpsAnchorElapsedMs).clamp(0, horizon).toInt();
     final predicted = _birdSpeedMetersPerSecond >= 0.833
         ? _birdDestinationPoint(anchor, _birdHeading,
             _birdSpeedMetersPerSecond * age / 1000.0)
@@ -595,12 +596,12 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   void _acceptBirdGpsFix(Position position, LatLng target) {
     final now = _birdNowMs();
     final timestampAge = DateTime.now().difference(position.timestamp).inMilliseconds
-        .clamp(0, 1500);
+        .clamp(0, 1500).toInt();
     final fixElapsed = now - timestampAge;
     if (_birdLastFixElapsedMs > 0 && fixElapsed <= _birdLastFixElapsedMs) return;
     if (_birdLastFixElapsedMs > 0) {
       _birdGpsFixIntervalMs =
-          (fixElapsed - _birdLastFixElapsedMs).clamp(250, 2500);
+          (fixElapsed - _birdLastFixElapsedMs).clamp(250, 2500).toInt();
     }
 
     final current = _birdPositionAt(now) ?? _lastMarkerPoint ?? target;
