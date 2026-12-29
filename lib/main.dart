@@ -504,6 +504,13 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   }
 
   int _markerAnimationId = 0;
+  Timer? _birdFrameTimer;
+  LatLng? _birdAnimationStart;
+  LatLng? _birdAnimationTarget;
+  DateTime? _birdAnimationStartedAt;
+  LatLng? _birdDisplayedPoint;
+  bool _birdUpdateInFlight = false;
+  static const Duration _birdAnimationDuration = Duration(milliseconds: 850);
 
   Future<void> _updateNavigationMarker(Position position, {LatLng? forcedPoint}) async {
     final controller = _mapController;
@@ -542,9 +549,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         // Keep the raw GPS point if the offline road graph cannot answer.
       }
     }
+
     final previous = _previousGpsPoint;
-    // During navigation the active route controls position and rotation.
-    // Outside navigation prefer the local road graph, then GPS heading.
     if (!_isNavigating && !snappedToRoadGraph) {
       if (position.speed > 0.8 && position.heading.isFinite) {
         _navigationBearing = position.heading;
@@ -555,11 +561,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       }
     }
     _previousGpsPoint = rawPoint;
-    final previousMarker = _lastMarkerPoint;
-    _lastMarkerPoint = point;
-    final animationId = ++_markerAnimationId;
+
     final bearing = _isNavigating ? 0.0 : _navigationBearing;
-    Future<void> updateAt(LatLng location) async {
+    Future<void> updateSymbolAt(LatLng location) async {
       final options = SymbolOptions(
         geometry: location,
         iconImage: 'bake_navigation_arrow',
@@ -573,19 +577,85 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         await controller.updateSymbol(_navigationSymbol, options);
       }
     }
-    if (forcedPoint != null || previousMarker == null || !_isNavigating) {
-      await updateAt(point);
+
+    // Initial placement and route-start placement are exact, not animated.
+    if (forcedPoint != null || _lastMarkerPoint == null || !_isNavigating) {
+      _birdFrameTimer?.cancel();
+      _birdFrameTimer = null;
+      _birdAnimationStart = null;
+      _birdAnimationTarget = null;
+      _birdAnimationStartedAt = null;
+      _birdDisplayedPoint = point;
+      _lastMarkerPoint = point;
+      await updateSymbolAt(point);
       return;
     }
-    const frames = 8;
-    for (var frame = 1; frame <= frames; frame++) {
-      if (!mounted || animationId != _markerAnimationId) return;
-      final t = frame / frames;
-      await updateAt(LatLng(
-        previousMarker.latitude + (point.latitude - previousMarker.latitude) * t,
-        previousMarker.longitude + (point.longitude - previousMarker.longitude) * t,
-      ));
-      if (frame < frames) await Future<void>.delayed(const Duration(milliseconds: 45));
+
+    // A new GPS fix retargets the one active animation from the last rendered
+    // position. It never starts a second competing MapLibre symbol update.
+    final now = DateTime.now();
+    _birdAnimationStart = _birdDisplayedPoint ?? _lastMarkerPoint ?? point;
+    _birdAnimationTarget = point;
+    _birdAnimationStartedAt = now;
+    _birdFrameTimer ??= Timer.periodic(
+      const Duration(milliseconds: 33),
+      (_) => _renderBirdFrame(),
+    );
+  }
+
+  Future<void> _renderBirdFrame() async {
+    if (!mounted || !_isNavigating || _birdUpdateInFlight) return;
+    final controller = _mapController;
+    final start = _birdAnimationStart;
+    final target = _birdAnimationTarget;
+    final startedAt = _birdAnimationStartedAt;
+    if (controller == null || !_mapLoaded ||
+        start == null || target == null || startedAt == null) {
+      _birdFrameTimer?.cancel();
+      _birdFrameTimer = null;
+      return;
+    }
+
+    final elapsed = DateTime.now().difference(startedAt).inMicroseconds;
+    final duration = _birdAnimationDuration.inMicroseconds;
+    final t = (elapsed / duration).clamp(0.0, 1.0);
+    // Smoothstep avoids abrupt acceleration at either end of each GPS segment.
+    final eased = t * t * (3.0 - 2.0 * t);
+    final framePoint = LatLng(
+      start.latitude + (target.latitude - start.latitude) * eased,
+      start.longitude + (target.longitude - start.longitude) * eased,
+    );
+
+    _birdUpdateInFlight = true;
+    try {
+      final options = SymbolOptions(
+        geometry: framePoint,
+        iconImage: 'bake_navigation_arrow',
+        iconSize: 1.90,
+        iconRotate: 0.0,
+        iconAnchor: 'center',
+      );
+      if (_navigationSymbol == null) {
+        _navigationSymbol = await controller.addSymbol(options);
+      } else {
+        await controller.updateSymbol(_navigationSymbol, options);
+      }
+      _birdDisplayedPoint = framePoint;
+      _lastMarkerPoint = framePoint;
+    } catch (_) {
+      // A transient MapLibre update failure must not spawn parallel updates.
+    } finally {
+      _birdUpdateInFlight = false;
+    }
+
+    if (t >= 1.0 && !_birdUpdateInFlight) {
+      _birdDisplayedPoint = target;
+      _lastMarkerPoint = target;
+      _birdFrameTimer?.cancel();
+      _birdFrameTimer = null;
+      _birdAnimationStart = null;
+      _birdAnimationTarget = null;
+      _birdAnimationStartedAt = null;
     }
   }
 
@@ -1618,6 +1688,11 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _navigationStepIndex = 0;
     });
     _markerAnimationId++;
+    _birdFrameTimer?.cancel();
+    _birdFrameTimer = null;
+    _birdAnimationStart = null;
+    _birdAnimationTarget = null;
+    _birdAnimationStartedAt = null;
     try { await _routerChannel.invokeMethod('setNavigationScreenOn', false); } catch (_) {}
   }
 
@@ -2248,6 +2323,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   @override
   void dispose() {
     _cameraFollowHoldTimer?.cancel();
+    _birdFrameTimer?.cancel();
+    _birdFrameTimer = null;
     WidgetsBinding.instance.removeObserver(this);
     _positionSubscription?.cancel();
     _addressSearchDebounce?.cancel();
