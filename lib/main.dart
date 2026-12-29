@@ -503,13 +503,184 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     return bestPoint;
   }
 
-  Timer? _birdFrameTimer;
-  LatLng? _birdAnimationStart;
-  LatLng? _birdAnimationTarget;
-  DateTime? _birdAnimationStartedAt;
-  LatLng? _birdDisplayedPoint;
-  bool _birdUpdateInFlight = false;
-  static const Duration _birdAnimationDuration = Duration(milliseconds: 850);
+  int? _birdFrameCallbackId;
+  bool _birdFrameInFlight = false;
+  final Stopwatch _birdClock = Stopwatch()..start();
+  LatLng? _birdGpsAnchor;
+  int _birdGpsAnchorElapsedMs = 0;
+  int _birdGpsFixIntervalMs = 1000;
+  double _birdSpeedMetersPerSecond = 0;
+  double _birdHeading = 0;
+  double _birdCorrectionLatitude = 0;
+  double _birdCorrectionLongitude = 0;
+  int _birdCorrectionStartedAtMs = 0;
+  int _birdLastFixElapsedMs = 0;
+  int _birdRouteSegmentIndex = 0;
+  static const int _birdCorrectionDurationMs = 350;
+
+  int _birdNowMs() => _birdClock.elapsedMilliseconds;
+
+  LatLng _birdDestinationPoint(LatLng origin, double bearingDegrees, double distanceMeters) {
+    const earthRadius = 6371000.0;
+    final angular = distanceMeters / earthRadius;
+    final bearing = bearingDegrees * math.pi / 180;
+    final lat1 = origin.latitude * math.pi / 180;
+    final lon1 = origin.longitude * math.pi / 180;
+    final lat2 = math.asin(
+      math.sin(lat1) * math.cos(angular) +
+      math.cos(lat1) * math.sin(angular) * math.cos(bearing),
+    );
+    final lon2 = lon1 + math.atan2(
+      math.sin(bearing) * math.sin(angular) * math.cos(lat1),
+      math.cos(angular) - math.sin(lat1) * math.sin(lat2),
+    );
+    final longitude = ((lon2 * 180 / math.pi + 540) % 360) - 180;
+    return LatLng(lat2 * 180 / math.pi, longitude);
+  }
+
+  LatLng? _birdPositionAt(int nowMs) {
+    final anchor = _birdGpsAnchor;
+    if (anchor == null) return _lastMarkerPoint;
+    final horizon = (_birdGpsFixIntervalMs + 400).clamp(0, 1500);
+    final age = (nowMs - _birdGpsAnchorElapsedMs).clamp(0, horizon);
+    final predicted = _birdSpeedMetersPerSecond >= 0.833
+        ? _birdDestinationPoint(anchor, _birdHeading,
+            _birdSpeedMetersPerSecond * age / 1000.0)
+        : anchor;
+    final correction = (1.0 -
+        ((nowMs - _birdCorrectionStartedAtMs) / _birdCorrectionDurationMs)
+            .clamp(0.0, 1.0));
+    return LatLng(
+      predicted.latitude + _birdCorrectionLatitude * correction,
+      predicted.longitude + _birdCorrectionLongitude * correction,
+    );
+  }
+
+  LatLng _snapBirdToRemainingRoute(LatLng position) {
+    if (_routePoints.length < 2) return position;
+    final first = _birdRouteSegmentIndex.clamp(0, _routePoints.length - 2);
+    final cosLat = math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
+    var bestDistance = double.infinity;
+    var bestIndex = first;
+    var bestT = 0.0;
+    for (var i = first; i < _routePoints.length - 1; i++) {
+      final a = _routePoints[i];
+      final b = _routePoints[i + 1];
+      final ax = (a.longitude - position.longitude) * 111320.0 * cosLat;
+      final ay = (a.latitude - position.latitude) * 110540.0;
+      final bx = (b.longitude - position.longitude) * 111320.0 * cosLat;
+      final by = (b.latitude - position.latitude) * 110540.0;
+      final dx = bx - ax;
+      final dy = by - ay;
+      final denominator = dx * dx + dy * dy;
+      final t = denominator <= 0.0001
+          ? 0.0
+          : (-(ax * dx + ay * dy) / denominator).clamp(0.0, 1.0);
+      final distance = math.sqrt(math.pow(ax + t * dx, 2) + math.pow(ay + t * dy, 2));
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestIndex = i;
+        bestT = t;
+      }
+    }
+    _birdRouteSegmentIndex = bestIndex;
+    final a = _routePoints[bestIndex];
+    final b = _routePoints[bestIndex + 1];
+    return LatLng(
+      a.latitude + (b.latitude - a.latitude) * bestT,
+      a.longitude + (b.longitude - a.longitude) * bestT,
+    );
+  }
+
+  void _acceptBirdGpsFix(Position position, LatLng target) {
+    final now = _birdNowMs();
+    final timestampAge = DateTime.now().difference(position.timestamp).inMilliseconds
+        .clamp(0, 1500);
+    final fixElapsed = now - timestampAge;
+    if (_birdLastFixElapsedMs > 0 && fixElapsed <= _birdLastFixElapsedMs) return;
+    if (_birdLastFixElapsedMs > 0) {
+      _birdGpsFixIntervalMs =
+          (fixElapsed - _birdLastFixElapsedMs).clamp(250, 2500);
+    }
+
+    final current = _birdPositionAt(now) ?? _lastMarkerPoint ?? target;
+    final moving = position.speed.isFinite && position.speed >= 0.833;
+    final canRotate = moving && position.speed >= 1.389;
+    if (canRotate) {
+      final routeBearing = _navigationBearing;
+      final nextHeading = position.heading.isFinite ? position.heading : routeBearing;
+      final delta = ((nextHeading - _birdHeading + 540) % 360) - 180;
+      if (delta.abs() >= 5) _birdHeading = (_birdHeading + delta * 0.38 + 360) % 360;
+    }
+    final heading = canRotate ? _birdHeading : _navigationBearing;
+    final baseAtNow = moving
+        ? _birdDestinationPoint(target, heading, position.speed * timestampAge / 1000.0)
+        : current;
+    _birdCorrectionLatitude = current.latitude - baseAtNow.latitude;
+    _birdCorrectionLongitude = current.longitude - baseAtNow.longitude;
+    _birdCorrectionStartedAtMs = now;
+    _birdGpsAnchor = moving ? target : current;
+    _birdGpsAnchorElapsedMs = fixElapsed;
+    _birdSpeedMetersPerSecond = moving ? position.speed : 0;
+    if (moving) _birdHeading = heading;
+    _birdLastFixElapsedMs = fixElapsed;
+    if (_isNavigating) _startBirdFrameLoop();
+  }
+
+  void _startBirdFrameLoop() {
+    if (_birdFrameCallbackId != null) return;
+    void scheduleNext() {
+      _birdFrameCallbackId = SchedulerBinding.instance.scheduleFrameCallback((_) {
+        _birdFrameCallbackId = null;
+        if (!mounted || !_isNavigating) return;
+        if (!_birdFrameInFlight) unawaited(_renderBirdFrame());
+        scheduleNext();
+      });
+      SchedulerBinding.instance.ensureVisualUpdate();
+    }
+    scheduleNext();
+  }
+
+  Future<void> _renderBirdFrame() async {
+    if (_birdFrameInFlight || !mounted || !_isNavigating) return;
+    final controller = _mapController;
+    if (controller == null || !_mapLoaded) return;
+    final now = _birdNowMs();
+    if (now - _birdLastFixElapsedMs > 5000) {
+      _stopBirdFrameLoop();
+      return;
+    }
+    final raw = _birdPositionAt(now);
+    if (raw == null) return;
+    final point = _snapBirdToRemainingRoute(raw);
+    _birdFrameInFlight = true;
+    try {
+      final options = SymbolOptions(
+        geometry: point,
+        iconImage: 'bake_navigation_arrow',
+        iconSize: 1.90,
+        iconRotate: 0,
+        iconAnchor: 'center',
+      );
+      if (_navigationSymbol == null) {
+        _navigationSymbol = await controller.addSymbol(options);
+      } else {
+        await controller.updateSymbol(_navigationSymbol, options);
+      }
+      _lastMarkerPoint = point;
+      await _drawRouteLine(remainingOnly: true);
+    } catch (_) {
+      // Keep the last confirmed marker position on transient MapLibre errors.
+    } finally {
+      _birdFrameInFlight = false;
+    }
+  }
+
+  void _stopBirdFrameLoop() {
+    final id = _birdFrameCallbackId;
+    if (id != null) SchedulerBinding.instance.cancelFrameCallbackWithId(id);
+    _birdFrameCallbackId = null;
+  }
 
   Future<void> _updateNavigationMarker(Position position, {LatLng? forcedPoint}) async {
     final controller = _mapController;
@@ -535,18 +706,13 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           final longitude = (snap['longitude'] as num?)?.toDouble();
           final distance = (snap['distanceMeters'] as num?)?.toDouble();
           final bearing = (snap['bearing'] as num?)?.toDouble();
-          if (latitude != null && longitude != null &&
-              distance != null && distance <= 60.0) {
+          if (latitude != null && longitude != null && distance != null && distance <= 60.0) {
             point = LatLng(latitude, longitude);
             snappedToRoadGraph = true;
-            if (bearing != null && bearing.isFinite) {
-              _navigationBearing = bearing;
-            }
+            if (bearing != null && bearing.isFinite) _navigationBearing = bearing;
           }
         }
-      } catch (_) {
-        // Keep the raw GPS point if the offline road graph cannot answer.
-      }
+      } catch (_) {}
     }
 
     final previous = _previousGpsPoint;
@@ -555,107 +721,38 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         _navigationBearing = position.heading;
       } else if (previous != null &&
           Geolocator.distanceBetween(previous.latitude, previous.longitude,
-            rawPoint.latitude, rawPoint.longitude) > 2) {
+              rawPoint.latitude, rawPoint.longitude) > 2) {
         _navigationBearing = _bearingBetween(previous, rawPoint);
       }
     }
     _previousGpsPoint = rawPoint;
 
-    final bearing = _isNavigating ? 0.0 : _navigationBearing;
-    Future<void> updateSymbolAt(LatLng location) async {
-      final options = SymbolOptions(
-        geometry: location,
-        iconImage: 'bake_navigation_arrow',
-        iconSize: 1.90,
-        iconRotate: bearing,
-        iconAnchor: 'center',
-      );
-      if (_navigationSymbol == null) {
-        _navigationSymbol = await controller.addSymbol(options);
-      } else {
-        await controller.updateSymbol(_navigationSymbol, options);
-      }
+    final options = SymbolOptions(
+      geometry: point,
+      iconImage: 'bake_navigation_arrow',
+      iconSize: 1.90,
+      iconRotate: _isNavigating ? 0 : _navigationBearing,
+      iconAnchor: 'center',
+    );
+    if (_navigationSymbol == null) {
+      _navigationSymbol = await controller.addSymbol(options);
+    } else {
+      await controller.updateSymbol(_navigationSymbol, options);
     }
 
-    // Initial placement and route-start placement are exact, not animated.
     if (forcedPoint != null || _lastMarkerPoint == null || !_isNavigating) {
-      _birdFrameTimer?.cancel();
-      _birdFrameTimer = null;
-      _birdAnimationStart = null;
-      _birdAnimationTarget = null;
-      _birdAnimationStartedAt = null;
-      _birdDisplayedPoint = point;
+      _stopBirdFrameLoop();
       _lastMarkerPoint = point;
-      await updateSymbolAt(point);
+      _birdGpsAnchor = point;
+      _birdGpsAnchorElapsedMs = _birdNowMs();
+      _birdGpsFixIntervalMs = 1000;
+      _birdSpeedMetersPerSecond = 0;
+      _birdLastFixElapsedMs = _birdNowMs();
+      _birdRouteSegmentIndex = 0;
       return;
     }
 
-    // A new GPS fix retargets the one active animation from the last rendered
-    // position. It never starts a second competing MapLibre symbol update.
-    final now = DateTime.now();
-    _birdAnimationStart = _birdDisplayedPoint ?? _lastMarkerPoint ?? point;
-    _birdAnimationTarget = point;
-    _birdAnimationStartedAt = now;
-    _birdFrameTimer ??= Timer.periodic(
-      const Duration(milliseconds: 33),
-      (_) => _renderBirdFrame(),
-    );
-  }
-
-  Future<void> _renderBirdFrame() async {
-    if (!mounted || !_isNavigating || _birdUpdateInFlight) return;
-    final controller = _mapController;
-    final start = _birdAnimationStart;
-    final target = _birdAnimationTarget;
-    final startedAt = _birdAnimationStartedAt;
-    if (controller == null || !_mapLoaded ||
-        start == null || target == null || startedAt == null) {
-      _birdFrameTimer?.cancel();
-      _birdFrameTimer = null;
-      return;
-    }
-
-    final elapsed = DateTime.now().difference(startedAt).inMicroseconds;
-    final duration = _birdAnimationDuration.inMicroseconds;
-    final t = (elapsed / duration).clamp(0.0, 1.0).toDouble();
-    // Smoothstep avoids abrupt acceleration at either end of each GPS segment.
-    final eased = t * t * (3.0 - 2.0 * t);
-    final framePoint = LatLng(
-      start.latitude + (target.latitude - start.latitude) * eased,
-      start.longitude + (target.longitude - start.longitude) * eased,
-    );
-
-    _birdUpdateInFlight = true;
-    try {
-      final options = SymbolOptions(
-        geometry: framePoint,
-        iconImage: 'bake_navigation_arrow',
-        iconSize: 1.90,
-        iconRotate: 0.0,
-        iconAnchor: 'center',
-      );
-      if (_navigationSymbol == null) {
-        _navigationSymbol = await controller.addSymbol(options);
-      } else {
-        await controller.updateSymbol(_navigationSymbol, options);
-      }
-      _birdDisplayedPoint = framePoint;
-      _lastMarkerPoint = framePoint;
-    } catch (_) {
-      // A transient MapLibre update failure must not spawn parallel updates.
-    } finally {
-      _birdUpdateInFlight = false;
-    }
-
-    if (t >= 1.0 && !_birdUpdateInFlight) {
-      _birdDisplayedPoint = target;
-      _lastMarkerPoint = target;
-      _birdFrameTimer?.cancel();
-      _birdFrameTimer = null;
-      _birdAnimationStart = null;
-      _birdAnimationTarget = null;
-      _birdAnimationStartedAt = null;
-    }
+    _acceptBirdGpsFix(position, point);
   }
 
   Future<void> _registerNavigationArrow() async {
@@ -1501,7 +1598,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final routeCoordinates = remainingOnly && _isNavigating
         ? <LatLng>[
             if (_lastMarkerPoint != null) _lastMarkerPoint!,
-            ..._routePoints.skip((_routeProgressIndex + 1).clamp(0, _routePoints.length).toInt()),
+            ..._routePoints.skip((_birdRouteSegmentIndex + 1).clamp(0, _routePoints.length).toInt()),
           ]
         : _routePoints;
     if (routeCoordinates.length < 2) return;
@@ -1686,11 +1783,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _navigationInstruction = '';
       _navigationStepIndex = 0;
     });
-    _birdFrameTimer?.cancel();
-    _birdFrameTimer = null;
-    _birdAnimationStart = null;
-    _birdAnimationTarget = null;
-    _birdAnimationStartedAt = null;
+    _stopBirdFrameLoop();
     try { await _routerChannel.invokeMethod('setNavigationScreenOn', false); } catch (_) {}
   }
 
@@ -2321,8 +2414,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   @override
   void dispose() {
     _cameraFollowHoldTimer?.cancel();
-    _birdFrameTimer?.cancel();
-    _birdFrameTimer = null;
+    _stopBirdFrameLoop();
     WidgetsBinding.instance.removeObserver(this);
     _positionSubscription?.cancel();
     _addressSearchDebounce?.cancel();
