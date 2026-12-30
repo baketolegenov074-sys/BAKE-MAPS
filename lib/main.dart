@@ -472,8 +472,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     var bestScore = double.infinity, bestDistance = double.infinity;
     LatLng? bestPoint;
     var bestSegment = lastSegment, bestBearing = _navigationBearing;
-    final hasCourse = position.speed.isFinite && position.speed >= 1.0 &&
-        position.heading.isFinite && position.heading >= 0 && position.heading <= 360;
     for (var i = start; i <= end; i++) {
       final a = _routePoints[i], b = _routePoints[i + 1];
       final segmentBearing = _bearingBetween(a, b);
