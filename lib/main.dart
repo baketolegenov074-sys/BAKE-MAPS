@@ -1851,6 +1851,40 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _destinationRoadPoint = snapDistance != null && snapDistance <= 180.0 ? points.last : null;
     });
     await _drawRouteLine();
+    await _fitRoutePreview(points);
+  }
+
+  Future<void> _fitRoutePreview(List<LatLng> points) async {
+    final controller = _mapController;
+    if (controller == null || !_mapLoaded || points.length < 2) return;
+    var south = points.first.latitude;
+    var north = points.first.latitude;
+    var west = points.first.longitude;
+    var east = points.first.longitude;
+    for (final point in points.skip(1)) {
+      south = math.min(south, point.latitude);
+      north = math.max(north, point.latitude);
+      west = math.min(west, point.longitude);
+      east = math.max(east, point.longitude);
+    }
+    if ((north - south).abs() < 0.00008) { south -= 0.00004; north += 0.00004; }
+    if ((east - west).abs() < 0.00008) { west -= 0.00004; east += 0.00004; }
+    await _setBirdViewportPadding(false);
+    _cameraFollowInProgress = true;
+    try {
+      await controller.animateCamera(
+        CameraUpdate.newLatLngBounds(
+          LatLngBounds(
+            southwest: LatLng(south, west),
+            northeast: LatLng(north, east),
+          ),
+          left: 28, top: 154, right: 76, bottom: 178,
+        ),
+        duration: const Duration(milliseconds: 650),
+      );
+    } finally {
+      _cameraFollowInProgress = false;
+    }
   }
 
   Future<void> _drawRouteLine({int? requestId, bool remainingOnly = false}) async {
@@ -2070,19 +2104,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _routePoints = points;
       _routeProgressIndex = 0;
       _birdRouteSegmentIndex = 0;
-      // Keep the snapped route start at 60% of the viewport and rotate the
-      // map below the arrow so its nose remains screen-up.
-      const previewZoom = 17.0;
+      // Preview framing fits the complete selected route into the map area.
       _navigationBearing = _bearingBetween(points.first, points[1]);
-      _cameraFollowInProgress = true;
-      try {
-        await _setBirdViewportPadding(true);
-        await _mapController?.animateCamera(CameraUpdate.newCameraPosition(CameraPosition(
-          target: points.first, zoom: previewZoom, bearing: _navigationBearing, tilt: 0,
-        )));
-      } finally {
-        _cameraFollowInProgress = false;
-      }
+
       // Use the router's exact snapped start coordinate for the bird too.
       await _updateNavigationMarker(origin, forcedPoint: points.first);
       final snapDistance = (selectedRoute['endSnapDistanceMeters'] as num?)?.toDouble();
@@ -2092,6 +2116,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _routeProgressIndex = 0;
       await _drawAlternativeRouteLines();
       await _drawRouteLine(requestId: requestId);
+      await _fitRoutePreview(points);
       if (!mounted || requestId != _routeRequestId || _selectedPoint == null) return;
       setState(() {
         _routeDistanceKm = (selectedRoute['distanceMeters'] as num).toDouble() / 1000;
@@ -2956,6 +2981,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
             onMapClick: (point, coordinates) => _handleMapTap(coordinates),
             ),
           ),
+          if (_isNavigating || _selectedPoint == null)
           Positioned(
             left: 16,
             right: 76,
@@ -3197,85 +3223,130 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
                 ),
               ),
             ),
+
           if (_selectedPoint != null && !_isPickingDestination)
             Positioned(
-              left: 16, right: 16, bottom: 16,
+              left: 12,
+              right: 12,
+              bottom: 10,
               child: SafeArea(
                 child: Container(
-                  padding: const EdgeInsets.fromLTRB(12, 7, 8, 9),
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
                   decoration: BoxDecoration(
                     color: const Color(0xF211151B),
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(color: const Color(0x99F2C94C)),
-                    boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 18, offset: Offset(0, 5))],
+                    boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 16, offset: Offset(0, 4))],
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(children: [
-                        const Icon(Icons.location_on, color: Color(0xFFF2C94C)),
-                        const SizedBox(width: 8),
-                        Expanded(child: Text(_selectedAddress, maxLines: 2, overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14))),
-                        IconButton(tooltip: 'Закрыть', onPressed: _closeSelectedPoint,
-                          icon: const Icon(Icons.close, color: Colors.white70)),
+                        const Icon(Icons.location_on, color: Color(0xFFF2C94C), size: 20),
+                        const SizedBox(width: 7),
+                        Expanded(child: Text(_selectedAddress, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13))),
+                        Text(_isResolvingPoint ? '…' : _routeSummary(),
+                          style: const TextStyle(color: Color(0xFFF2C94C), fontSize: 12, fontWeight: FontWeight.w800)),
+                        IconButton(
+                          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+                          padding: EdgeInsets.zero,
+                          onPressed: _closeSelectedPoint,
+                          icon: const Icon(Icons.close, color: Colors.white70, size: 19),
+                        ),
                       ]),
-                      Text(_isResolvingPoint ? 'Определяем адрес…' : _routeSummary(),
-                        style: const TextStyle(color: Color(0xFFF2C94C), fontSize: 13)),
                       if (!_isNavigating && _routeAlternatives.length > 1) ...[
-                        const SizedBox(height: 8),
-                        const Text('Варианты маршрута', style: TextStyle(color: Colors.white70, fontSize: 12)),
-                        const SizedBox(height: 5),
-                        Wrap(
-                          spacing: 6, runSpacing: 5,
-                          children: List.generate(_routeAlternatives.length, (index) {
-                            final option = _routeAlternatives[index];
-                            final km = ((option['distanceMeters'] as num).toDouble() / 1000).toStringAsFixed(1);
-                            final minutes = ((option['durationSeconds'] as num).toDouble() / 60).round();
-                            return ChoiceChip(
-                              selected: index == _selectedRouteIndex,
-                              label: Text('${index + 1}: $km км · $minutes мин'),
-                              onSelected: _isBuildingRoute ? null : (_) => _selectRouteAlternative(index),
-                              selectedColor: const Color(0xFF28C76F),
-                              labelStyle: TextStyle(color: index == _selectedRouteIndex ? const Color(0xFF11151B) : Colors.white),
-                              backgroundColor: const Color(0xFF303844),
+                        const SizedBox(height: 3),
+                        SizedBox(
+                          height: 42,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            padding: EdgeInsets.zero,
+                            itemCount: _routeAlternatives.length,
+                            separatorBuilder: (_, _) => const SizedBox(width: 7),
+                            itemBuilder: (context, index) {
+                              final option = _routeAlternatives[index];
+                              final km = ((option['distanceMeters'] as num).toDouble() / 1000).toStringAsFixed(1);
+                              final minutes = ((option['durationSeconds'] as num).toDouble() / 60).round();
+                              final selected = index == _selectedRouteIndex;
+                              return ChoiceChip(
+                                selected: selected,
+                                label: Text('${index + 1} · $km км · $minutes мин'),
+                                onSelected: _isBuildingRoute ? null : (_) => _selectRouteAlternative(index),
+                                selectedColor: const Color(0xFF28C76F),
+                                backgroundColor: const Color(0xFF303844),
+                                labelStyle: TextStyle(
+                                  color: selected ? const Color(0xFF11151B) : Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                side: BorderSide(color: selected ? const Color(0xFF28C76F) : Colors.white24),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                      if (_isNavigating && _isRerouting)
+                        const Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text('Перестраиваем маршрут…',
+                            style: TextStyle(color: Color(0xFFF2C94C), fontSize: 11)),
+                        ),
+                      const SizedBox(height: 5),
+                      Row(children: [
+                        if (!_isNavigating) ...[
+                          Expanded(
+                            flex: 4,
+                            child: OutlinedButton.icon(
+                              onPressed: _isBuildingRoute ? null : _startDestinationPicking,
+                              icon: const Icon(Icons.open_with, size: 17),
+                              label: const Text('Точка B', maxLines: 1),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: const Color(0xFFF2C94C),
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+                                side: const BorderSide(color: Colors.white54),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Expanded(
+                          flex: 6,
+                          child: FilledButton.icon(
+                            onPressed: _isBuildingRoute
+                                ? null
+                                : _isNavigating
+                                    ? _finishNavigation
+                                    : _routePoints.length > 1
+                                        ? _startNavigation
+                                        : _buildRoute,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: _isNavigating ? const Color(0xFFCE3B3B) : const Color(0xFFF2C94C),
+                              foregroundColor: _isNavigating ? Colors.white : const Color(0xFF11151B),
                               visualDensity: VisualDensity.compact,
-                            );
-                          }),
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+                            ),
+                            icon: _isBuildingRoute
+                                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                                : Icon(_isNavigating ? Icons.stop : _routePoints.length > 1 ? Icons.play_arrow : Icons.directions, size: 18),
+                            label: Text(
+                              _isBuildingRoute
+                                  ? (_isRerouting ? 'Перестраиваем…' : 'Строим…')
+                                  : _isNavigating
+                                      ? 'Завершить'
+                                      : _routePoints.length > 1
+                                          ? 'Начать поездку'
+                                          : 'Построить маршрут',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                            ),
+                          ),
                         ),
-                      ],
-                      if (_isNavigating) ...[
-                        const SizedBox(height: 8),
-                        Text(_navigationInstruction,
-                          style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800)),
-
-                        if (_isRerouting)
-                          const Text('Перестраиваем маршрут…', style: TextStyle(color: Color(0xFFF2C94C), fontSize: 12)),
-                      ],
-                      if (!_isNavigating) ...[
-                        const SizedBox(height: 4),
-                        SizedBox(width: double.infinity, child: OutlinedButton.icon(
-                          onPressed: _isBuildingRoute ? null : _startDestinationPicking,
-                          icon: const Icon(Icons.open_with),
-                          label: const Text('Переместить точку B'),
-                          style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFF2C94C)),
-                        )),
-                      ],
-                      const SizedBox(height: 6),
-                      SizedBox(width: double.infinity, child: FilledButton.icon(
-                        onPressed: _isBuildingRoute ? null : _isNavigating ? _finishNavigation : _routePoints.length > 1 ? _startNavigation : _buildRoute,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: _isNavigating ? const Color(0xFFCE3B3B) : const Color(0xFFF2C94C),
-                          foregroundColor: _isNavigating ? Colors.white : const Color(0xFF11151B),
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                        ),
-                        icon: _isBuildingRoute
-                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                          : Icon(_isNavigating ? Icons.stop : _routePoints.length > 1 ? Icons.play_arrow : Icons.directions),
-                        label: Text(_isBuildingRoute ? (_isRerouting ? 'Перестраиваем маршрут…' : 'Строим маршрут…') : _isNavigating ? 'Завершить поездку' : _routePoints.length > 1 ? 'Начать поездку' : 'Построить маршрут'),
-                      )),
+                      ]),
                     ],
                   ),
                 ),
