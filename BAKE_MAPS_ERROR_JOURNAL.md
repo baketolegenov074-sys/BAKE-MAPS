@@ -319,3 +319,13 @@ GitHub Actions: запуск push для коммита не найден. Сб�
 - Геометрия BAKEIDX1, поиск/выбор дороги, расстояние привязки, правила стороны дороги, альтернативные маршруты, ADMIN и другие репозитории не менялись.
 - Проверено по исходному коду: конечная точка добавляется до сериализации GeoJSON; исходный `_routePoints` не мутируется.
 - Требуется дождаться CI Analyze/APK и проверить конечный участок на телефоне. Проверка на устройстве пока не выполнена.
+
+
+## 2026-12-31 — Restore separate destination access dashes
+- Corrected `lib/main.dart` route rendering after the previous visual change incorrectly appended destination B to the green road route.
+- Green geometry now remains exactly the local router's road-graph coordinates and ends at the last snapped road point.
+- Restored separate yellow dashed access features from that road point toward B, only when the route endpoint matches the snapped road point within 1.5 m and access distance is 1.5–180 m.
+- Restored dedicated access casing/core layers; access features remain distinct from the green `route` feature.
+- No router algorithm, graph data, road-side rules, ADMIN code, address search, or other repositories changed.
+- Validation: source-level anchor checks passed during the targeted replacement. Android build and on-device route validation are pending CI/device execution.
+- Commit: `26b167000bb2301cba99528cab7e0a5cfc4475ef`.
