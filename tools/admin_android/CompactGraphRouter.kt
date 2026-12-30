@@ -466,7 +466,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         val x = floor((longitude + 180.0) * 100.0).toInt().coerceIn(0, 36_000)
         val cosLat = cos(Math.toRadians(latitude)).coerceAtLeast(0.01)
         var best: RoadSnap? = null
-        var bestDistance = maxDistanceMeters
+        var bestScore = Double.POSITIVE_INFINITY
         // One cell in each direction is enough: each cell is approximately 1.1 km.
         for (dy in -1..1) for (dx in -1..1) {
             val cy = y + dy
@@ -526,12 +526,16 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
                     val roadName = names.getOrNull(data.getInt(edgeBase + 10)).orEmpty()
                     val wantedName = preferredRoadName?.trim()?.takeIf { it.isNotEmpty() }
                     val namePenalty = if (wantedName == null || roadName.contains(wantedName, ignoreCase = true) || wantedName.contains(roadName, ignoreCase = true)) 0.0 else 25.0
-                    val rankedDistance = distance + directionPenalty + namePenalty
-                    if (rankedDistance < bestDistance) {
+                    // The snap radius is a physical limit, not a ranking score.
+                    // Direction/name preferences may rank valid candidates but must never
+                    // make a physically in-range road fail the radius check.
+                    if (distance > maxDistanceMeters) continue
+                    val rankingScore = distance + directionPenalty + namePenalty
+                    if (rankingScore < bestScore) {
                         val snapLat = latitude + Math.toDegrees(py / 6_371_000.0)
                         val snapLon = longitude + Math.toDegrees(px / (6_371_000.0 * cosLat))
                         val bearing = (Math.toDegrees(atan2(vx, vy)) + 360.0) % 360.0
-                        bestDistance = rankedDistance
+                        bestScore = rankingScore
                         best = RoadSnap(snapLat, snapLon, segmentBearing, distance, node, target, t, first + j, data.getInt(edgeBase + 4).toLong() and 0xffffffffL, speed, data.getInt(edgeBase + 10))
                     }
                 }
