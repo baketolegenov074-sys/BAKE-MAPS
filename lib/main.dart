@@ -654,8 +654,11 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       final metersPerPixel = 156543.03392 * math.cos(point.latitude * math.pi / 180).abs() / math.pow(2, zoom);
       // Reduce forward camera offset: high pitch previously pushed the bird
       // too close to the bottom edge of the screen.
-      final lookAheadMeters = metersPerPixel * screenHeight * 0.10;
-      final cameraTarget = _birdDestinationPoint(point, bearing, lookAheadMeters);
+      // Keep the vehicle above the bottom route panel. Aim the camera slightly
+      // behind the bird so the map shows more of the road ahead and the marker
+      // cannot disappear underneath the lower overlay.
+      final cameraOffsetMeters = metersPerPixel * screenHeight * 0.12;
+      final cameraTarget = _birdDestinationPoint(point, (bearing + 180.0) % 360.0, cameraOffsetMeters);
       final options = SymbolOptions(geometry: point, iconImage: 'bake_navigation_arrow',
           iconSize: 1.90, iconRotate: 0, iconAnchor: 'center');
       if (_navigationSymbol == null) { _navigationSymbol = await controller.addSymbol(options); }
@@ -1753,8 +1756,24 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _routePoints = points;
       _routeProgressIndex = 0;
       _birdRouteSegmentIndex = 0;
+      // Frame the snapped route start above the lower route card before showing
+      // the route preview; otherwise the bird can sit behind that overlay.
+      final previewZoom = 17.0;
+      final previewMetersPerPixel = 156543.03392 *
+          math.cos(points.first.latitude * math.pi / 180).abs() /
+          math.pow(2, previewZoom);
+      final previewOffset = previewMetersPerPixel *
+          MediaQuery.sizeOf(context).height * 0.12;
+      final previewCameraTarget = _birdDestinationPoint(points.first, 180.0, previewOffset);
+      _cameraFollowInProgress = true;
+      try {
+        await _mapController?.animateCamera(CameraUpdate.newCameraPosition(CameraPosition(
+          target: previewCameraTarget, zoom: previewZoom, bearing: 0, tilt: 0,
+        )));
+      } finally {
+        _cameraFollowInProgress = false;
+      }
       // Use the router's exact snapped start coordinate for the bird too.
-      // This guarantees the green route begins at the displayed vehicle point.
       await _updateNavigationMarker(origin, forcedPoint: points.first);
       final snapDistance = (result['endSnapDistanceMeters'] as num?)?.toDouble();
       _destinationRoadPoint = snapDistance != null && snapDistance <= 180.0 ? points.last : null;
