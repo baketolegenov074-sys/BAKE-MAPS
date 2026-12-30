@@ -706,16 +706,17 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           _isGraphReady = status?['ready'] == true;
         }
         if (_isGraphReady) {
-          final movingHeading = position.speed >= 0.8 && position.heading.isFinite;
+          final movingHeading = position.speed >= 0.8 &&
+              position.heading.isFinite && position.heading >= 0 && position.heading <= 360;
           final snap = await _routerChannel.invokeMapMethod<String, dynamic>(
             'snapToRoad',
             {
               'latitude': position.latitude,
               'longitude': position.longitude,
               'maxDistanceMeters': 40.0,
-              // A parked GPS course is unreliable; use graph geometry without a heading constraint.
+              // Apply direction filtering only when the real speed reaches its native threshold.
               'bearing': movingHeading ? position.heading : null,
-              'speedKmh': movingHeading ? math.max(position.speed * 3.6, 30.0) : 0.0,
+              'speedKmh': movingHeading ? (position.speed * 3.6).clamp(0.0, 250.0) : 0.0,
             },
           );
           final latitude = (snap?['latitude'] as num?)?.toDouble();
