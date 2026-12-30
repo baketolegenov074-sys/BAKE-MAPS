@@ -459,7 +459,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     _lastSpeedLookupAtMs = now;
     try {
       final actualSpeed = position.speed.isFinite
-          ? (position.speed * 3.6).round().clamp(0, 250)
+          ? (position.speed * 3.6).round().clamp(0, 250).toInt()
           : 0;
       final snap = await _routerChannel.invokeMapMethod<String, dynamic>(
         'snapToRoad',
@@ -3558,7 +3558,7 @@ class _MapControl extends StatelessWidget {
     } catch (_) {
       if (!mounted) return;
       final actualSpeed = position.speed.isFinite
-          ? (position.speed * 3.6).round().clamp(0, 250)
+          ? (position.speed * 3.6).round().clamp(0, 250).toInt()
           : 0;
       if (actualSpeed != _displaySpeedKmh) {
         setState(() => _displaySpeedKmh = actualSpeed);
