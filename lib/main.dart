@@ -604,7 +604,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (anchor == null) return null;
     final horizon = (_birdGpsFixIntervalMs + 400).clamp(0, 1500).toInt();
     final age = (nowMs - _birdGpsAnchorElapsedMs).clamp(0, horizon).toInt();
-    final predicted = _birdSpeedMetersPerSecond >= 0.3
+    final predicted = _birdSpeedMetersPerSecond >= 0.833
         ? _birdDestinationPoint(anchor, _birdHeading, _birdSpeedMetersPerSecond * age / 1000.0)
         : anchor;
     final correctionAge = (nowMs - _birdCorrectionStartedAtMs).clamp(0, 350).toInt();
@@ -642,9 +642,11 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final canRotate = moving && reportedSpeed >= 1.389;
     final hasGpsBearing = position.heading.isFinite &&
         position.heading >= 0 && position.heading <= 360;
-    final nextBearing = _lastRouteMatchDistanceMeters <= 40.0
-        ? _navigationBearing
-        : (canRotate && hasGpsBearing ? position.heading : _birdBearingTo);
+    final nextBearing = !canRotate
+        ? _birdBearingTo
+        : (_lastRouteMatchDistanceMeters <= 40.0
+            ? _navigationBearing
+            : (hasGpsBearing ? position.heading : _birdBearingTo));
     final normalized = ((nextBearing % 360.0) + 360.0) % 360.0;
 
     if (canRotate) {
