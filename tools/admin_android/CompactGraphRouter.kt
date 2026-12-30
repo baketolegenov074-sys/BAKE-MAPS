@@ -127,7 +127,8 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         excludedEdgeIndices: Set<Int> = emptySet(),
         preferMajorRoads: Boolean = false,
         startBearing: Float? = null,
-        startSpeedKmh: Float = 0f
+        startSpeedKmh: Float = 0f,
+        maxVisitedNodes: Int = 2_000_000
     ): Route {
         val data = requireNotNull(mapped) { "Сначала загрузите граф Казахстана" }
         // First identify the nearest directed edge without imposing a heading.
@@ -236,7 +237,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
             val current = queue.poll()
             if (distances[current.node] != current.cost) continue
             if (current.node == end.index) { reached = true; break }
-            if (++visited > 2_000_000) error("Поиск маршрута превысил безопасный лимит")
+            if (++visited > maxVisitedNodes) error("Поиск маршрута превысил безопасный лимит")
             val nodeBase = nodesOffset.toInt() + current.node * 40
             val first = data.getLong(nodeBase + 24).toInt()
             val count = data.getInt(nodeBase + 32)
@@ -348,9 +349,11 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         val edges = primary.edgeIndices
         if (edges.size < 4) return listOf(primary)
         val candidates = ArrayList<Route>()
-        val centers = listOf(edges.size / 4, edges.size / 2, (edges.size * 3) / 4, edges.size / 3, (edges.size * 2) / 3)
+        // Alternatives are optional: cap total graph-search work so dense city areas
+        // cannot trigger dozens of full-size A* searches after the primary route.
+        val centers = listOf(edges.size / 2, edges.size / 4, (edges.size * 3) / 4)
         for (center in centers) {
-            for (halfWidth in listOf(2, 4, 7, 10, 14)) {
+            for (halfWidth in listOf(7)) {
                 val from = (center - halfWidth).coerceAtLeast(1)
                 val to = (center + halfWidth).coerceAtMost(edges.lastIndex - 1)
                 val blocked = edges.subList(from, to + 1).toSet()
@@ -362,7 +365,8 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
                         excludedEdgeIndices = blocked,
                         preferMajorRoads = true,
                         startBearing = startBearing,
-                        startSpeedKmh = startSpeedKmh
+                        startSpeedKmh = startSpeedKmh,
+                        maxVisitedNodes = 250_000
                     )
                     val candidateSet = candidate.edgeIndices.toSet()
                     val overlapsExisting = candidates.any { existing ->
