@@ -163,17 +163,30 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
             }
             else -> nearestOriginSnap
         }
-        // The vehicle's saved heading belongs to A, not B. Use the overall
-        // A-to-B bearing only as a weak approach-direction hint at the finish.
-        // If a curved route has no matching directed edge within the heading
-        // window, fall back to the nearest legal directed edge without a heading.
+        // Keep the established vehicle-heading snap on local roads. A straight A-to-B
+        // bearing can point away from the actual approach after bends and cause a
+        // needless trip to the end of a residential street before returning to B.
+        // Use A-to-B only when the heading-based candidate is a major road.
         val endApproachBearing = bearingBetween(startLat, startLon, endLat, endLon).toFloat()
-        val directedEndSnap = snapToRoad(
+        val headingEndSnap = routeBearing?.let {
+            snapToRoad(
+                endLat, endLon, 180.0,
+                bearing = it,
+                currentSpeedKmh = 30f,
+                preferredRoadName = endRoadName
+            )
+        }
+        val approachEndSnap = snapToRoad(
             endLat, endLon, 180.0,
             bearing = endApproachBearing,
             currentSpeedKmh = 30f,
             preferredRoadName = endRoadName
         )
+        val directedEndSnap = if (headingEndSnap != null && headingEndSnap.speedKmh <= 40) {
+            headingEndSnap
+        } else {
+            approachEndSnap ?: headingEndSnap
+        }
         // On divided major roads, also inspect the nearest carriageway without a heading.
         // Use the opposite carriageway only when it is itself a major road and at least
         // 3 m closer to B; A* must reach it through legal graph connections.
