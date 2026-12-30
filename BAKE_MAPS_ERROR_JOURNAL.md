@@ -231,3 +231,12 @@ GitHub Actions: запуск push для коммита не найден. Сб�
 - Логика GPS, фильтрация координат, прогресс маршрута, привязка и интерполяция синего указателя, инерционный датчик и камера оставлены из чистой базы без переписывания.
 - Структурная проверка итогового файла: один `_refreshSpeedIndicators`, один `_updateUserPosition`, один `_drawUserLocation`, один класс `_MapControl`; регулярное выражение знаков целое; остаточный дублированный хвост отсутствует.
 - ADMIN, Kotlin-файлы, BAKEIDX1/маршрутизатор и другие репозитории этим восстановлением не изменялись. Требуется CI Analyze и APK build.
+
+
+## 2026-12-30 — Speed indicator placement and theme contrast
+- Commit: `f9a6cf982cd71f2573d3484d1ef51a440f3b6ce3`.
+- File changed: `lib/main.dart` only for the UI adjustment.
+- Raised the paired speed-limit/current-speed indicators by moving their overlay from `top: 76` to `top: 8`; both indicators move together and the zoom controls remain unchanged.
+- Changed only the `км/ч` label color: black in day mode (`_isNight == false`), white in night mode (`_isNight == true`).
+- GPS, bird marker, route logic, speed calculations, ADMIN, and Kotlin sources were not changed.
+- Build/Analyze status: pending CI verification.
