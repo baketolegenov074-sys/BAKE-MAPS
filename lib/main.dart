@@ -409,8 +409,11 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       ));
     }
     if (_isNavigating) {
-      await _updateNavigationProgress(position);
-      _acceptBirdGpsFix(position, LatLng(position.latitude, position.longitude));
+      final routeLockedPoint = await _updateNavigationProgress(position);
+      // Never feed raw parking/side-street GPS coordinates into the bird animation.
+      if (routeLockedPoint != null && _lastRouteMatchDistanceMeters <= 40.0) {
+        _acceptBirdGpsFix(position, routeLockedPoint);
+      }
       return;
     }
     await _drawUserLocation();
@@ -516,6 +519,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   double _birdCorrectionLatitude = 0, _birdCorrectionLongitude = 0;
   int _birdCorrectionStartedAtMs = 0, _birdLastFixElapsedMs = 0;
   int _birdRouteSegmentIndex = 0;
+  int _lastRemainingRouteDrawMs = 0;
   static const int _birdCorrectionDurationMs = 350;
   static const int _birdBearingDurationMs = 180;
   static const int _birdDeadReckoningDurationMs = 7000;
@@ -672,20 +676,19 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           )));
         } finally { _cameraFollowInProgress = false; }
       }
-      if (routeSegmentChanged) unawaited(_drawRouteLine(remainingOnly: true));
+      // Keep the visible route attached to the bird, not several GPS segments behind.
+      if (routeSegmentChanged || now - _lastRemainingRouteDrawMs >= 500) {
+        _lastRemainingRouteDrawMs = now;
+        unawaited(_drawRouteLine(remainingOnly: true));
+      }
       if (now - _birdGpsAnchorElapsedMs >= _birdDeadReckoningDurationMs &&
           now - _birdLastFixElapsedMs >= _birdDeadReckoningDurationMs) {
         _birdSpeedMetersPerSecond = 0; _stopBirdFrameLoop();
       }
     } catch (error) {
-      debugPrint('BAKE MAPS navigation frame failed: $error');
-      _navigationSymbol = null;
-      try {
-        _navigationSymbol = await controller.addSymbol(SymbolOptions(
-          geometry: _lastMarkerPoint ?? raw, iconImage: 'bake_navigation_arrow',
-          iconSize: 1.90, iconRotate: 0, iconAnchor: 'center',
-        ));
-      } catch (recreateError) { debugPrint('BAKE MAPS navigation symbol restore failed: $recreateError'); }
+      // Do not destroy/recreate the symbol on a transient frame error:
+      // that caused visible blinking. Keep the last valid road-locked marker.
+      debugPrint('BAKE MAPS navigation frame update failed: $error');
     } finally { _isUpdatingFrame = false; }
   }
 
@@ -1854,12 +1857,11 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     try { await _routerChannel.invokeMethod('setNavigationScreenOn', false); } catch (_) {}
   }
 
-  Future<void> _updateNavigationProgress(Position position) async {
-    if (!_isNavigating || _navigationSteps.isEmpty || _routePoints.isEmpty) return;
-    // The route projection is the magnetic lock point. Measure GPS offset
-    // from it for off-route detection; do not let raw GPS move progress
-    // backwards onto a parallel street.
-    _snapPositionToActiveRoute(position);
+  Future<LatLng?> _updateNavigationProgress(Position position) async {
+    if (!_isNavigating || _navigationSteps.isEmpty || _routePoints.isEmpty) return null;
+    // Use the same projected point for progress and bird animation.
+    // Raw GPS must never become the visible vehicle coordinate.
+    final routeLockedPoint = _snapPositionToActiveRoute(position);
     _birdRouteSegmentIndex = _routeProgressIndex.clamp(0, _routePoints.length - 2).toInt();
     final nearestDistance = _lastRouteMatchDistanceMeters;
     while (_navigationStepIndex < _navigationSteps.length - 1) {
@@ -1885,6 +1887,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         await _buildRoute(reroute: true);
       }
     }
+    return nearestDistance <= 40.0 ? routeLockedPoint : null;
   }
 
   Future<void> _followUserCamera(Position position) async {
@@ -2493,9 +2496,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     WidgetsBinding.instance.addObserver(this);
     _loadLocalMapIfPresent();
     unawaited(_loadGeocoderGeoJson());
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _initializeRouter();
-      _initializeLocation();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // Initialize the offline graph before the first GPS fix is processed.
+      await _initializeRouter();
+      if (mounted) await _initializeLocation();
     });
   }
 
