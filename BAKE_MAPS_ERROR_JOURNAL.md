@@ -329,3 +329,13 @@ GitHub Actions: запуск push для коммита не найден. Сб�
 - No router algorithm, graph data, road-side rules, ADMIN code, address search, or other repositories changed.
 - Validation: source-level anchor checks passed during the targeted replacement. Android build and on-device route validation are pending CI/device execution.
 - Commit: `26b167000bb2301cba99528cab7e0a5cfc4475ef`.
+
+
+### 2026-12-31 — физический радиус отделён от штрафов привязки дороги
+Ветка: `bake-maps-dev`. Файл: `tools/admin_android/CompactGraphRouter.kt`.
+- В `snapToRoad` физическое расстояние теперь отдельно проверяется условием `distance <= maxDistanceMeters`; кандидаты за радиусом исключаются до ранжирования.
+- Штраф курса и штраф названия дороги используются только для выбора лучшего кандидата среди физически допустимых рёбер. Они больше не увеличивают измеренное расстояние и не могут вытолкнуть близкую дорогу за пределы радиуса.
+- Сохранены прежние угловые ограничения направления (65°/105°), веса штрафов, фильтрация нулевой скорости, выбор направленных рёбер и fallback-логика.
+- Изменён только алгоритм выбора snap-кандидата; A*, геометрия маршрута, правила одностороннего движения, UI, ADMIN и другие репозитории не менялись.
+- Проверка исходника: физический порог применяется до расчёта ranking score; сравнение кандидатов использует отдельный `bestScore`. Сборка и дорожные тесты не запускались.
+- Код commit: `b71e26b7d8fe96e957ce3de0387e2731da855561`.
