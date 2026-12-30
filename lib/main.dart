@@ -535,8 +535,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   double _angleDifference(double from, double to) => ((to - from + 540) % 360) - 180;
 
-  int? _birdFrameCallbackId;
-  bool _isUpdatingFrame = false;
   final Stopwatch _birdClock = Stopwatch()..start();
   LatLng? _birdGpsAnchor;
   LatLng? _birdLastAcceptedGpsPoint;
@@ -545,17 +543,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   double _birdSpeedMetersPerSecond = 0;
   double _birdHeading = 0;
   double _birdBearingFrom = 0, _birdBearingTo = 0;
-  int _birdBearingStartedAtMs = 0;
-  double _birdCorrectionLatitude = 0, _birdCorrectionLongitude = 0;
-  int _birdCorrectionStartedAtMs = 0, _birdLastFixElapsedMs = 0;
+  int _birdLastFixElapsedMs = 0;
   int _birdRouteSegmentIndex = 0;
   int _lastRemainingRouteDrawMs = 0;
-  static const int _birdCorrectionDurationMs = 350;
-  static const int _birdBearingDurationMs = 180;
-  // Keep dead reckoning short; route geometry corrects the marker every frame.
-  static const int _birdPredictionMaxAgeMs = 1500;
-  static const int _birdDeadReckoningDurationMs = 5000;
-  int _birdGpsFixIntervalMs = 1000;
 
   int _birdNowMs() => _birdClock.elapsedMilliseconds;
 
@@ -570,22 +560,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     return LatLng(lat2 * 180 / math.pi, ((lon2 * 180 / math.pi + 540) % 360) - 180);
   }
 
-  double _birdBearingAt(int nowMs) {
-    final t = ((nowMs - _birdBearingStartedAtMs) / _birdBearingDurationMs).clamp(0.0, 1.0);
-    return (_birdBearingFrom + _angleDifference(_birdBearingFrom, _birdBearingTo) * t + 360) % 360;
-  }
+  double _birdBearingAt(int nowMs) => _birdBearingTo;
 
-  LatLng? _birdPositionAt(int nowMs) {
-    final anchor = _birdGpsAnchor;
-    if (anchor == null) return _lastMarkerPoint;
-    final predictionHorizon = math.min(_birdGpsFixIntervalMs + 400, _birdPredictionMaxAgeMs);
-    final age = (nowMs - _birdGpsAnchorElapsedMs).clamp(0, predictionHorizon).toInt();
-    final distance = _birdSpeedMetersPerSecond * age / 1000.0;
-    final predicted = distance > 0.01 ? _birdDestinationPoint(anchor, _birdHeading, distance) : anchor;
-    final correction = 1.0 - ((nowMs - _birdCorrectionStartedAtMs) / _birdCorrectionDurationMs).clamp(0.0, 1.0);
-    return LatLng(predicted.latitude + _birdCorrectionLatitude * correction,
-        predicted.longitude + _birdCorrectionLongitude * correction);
-  }
+  // The marker is fixed between real GPS updates. No interpolation or prediction.
+  LatLng? _birdPositionAt(int nowMs) => _lastMarkerPoint ?? _birdGpsAnchor;
 
   LatLng _snapBirdToRemainingRoute(LatLng position) {
     if (_routePoints.length < 2) return position;
@@ -631,9 +609,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final frozenBearing = _birdBearingAt(now);
     _birdBearingFrom = frozenBearing;
     _birdBearingTo = frozenBearing;
-    _birdBearingStartedAtMs = now;
     _birdHeading = frozenBearing;
-    _birdCorrectionLatitude = 0; _birdCorrectionLongitude = 0; _birdCorrectionStartedAtMs = now;
   }
 
   void _acceptBirdGpsFix(Position position, LatLng target) {
@@ -663,14 +639,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
             ? position.heading : _navigationBearing);
     _birdBearingFrom = nextBearing;
     _birdBearingTo = nextBearing;
-    _birdBearingStartedAtMs = now;
     _birdHeading = nextBearing;
     _birdGpsAnchor = target;
     _birdGpsAnchorElapsedMs = fixElapsed;
     _birdSpeedMetersPerSecond = 0;
-    _birdCorrectionLatitude = 0;
-    _birdCorrectionLongitude = 0;
-    _birdCorrectionStartedAtMs = now;
     _birdLastAcceptedGpsPoint = LatLng(position.latitude, position.longitude);
     _birdLastFixElapsedMs = fixElapsed;
     _lastMarkerPoint = target;
@@ -722,84 +694,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     }
   }
 
-  void _startBirdFrameLoop() {
-    if (_birdFrameCallbackId != null) return;
-    void scheduleNext() {
-      _birdFrameCallbackId = SchedulerBinding.instance.scheduleFrameCallback((_) {
-        _birdFrameCallbackId = null;
-        if (!mounted || !_isNavigating) return;
-        if (!_isUpdatingFrame) unawaited(_renderBirdFrame());
-        scheduleNext();
-      });
-      SchedulerBinding.instance.ensureVisualUpdate();
-    }
-    scheduleNext();
-  }
-
-  Future<void> _renderBirdFrame() async {
-    if (_isUpdatingFrame || !mounted || !_isNavigating) return;
-    final controller = _mapController;
-    if (controller == null || !_mapLoaded) return;
-    final now = _birdNowMs(), raw = _birdPositionAt(_birdNowMs());
-    if (raw == null) return;
-    _isUpdatingFrame = true;
-    try {
-      final previousSegment = _birdRouteSegmentIndex, point = _snapBirdToRemainingRoute(raw);
-      final routeSegmentChanged = _birdRouteSegmentIndex != previousSegment;
-      if (routeSegmentChanged) {
-        _birdBearingFrom = _birdBearingAt(now);
-        _birdBearingTo = _navigationBearing;
-        _birdBearingStartedAtMs = now;
-        _birdHeading = _navigationBearing;
-      }
-      final bearing = _birdBearingAt(now);
-      final age = math.max(0, now - _birdGpsAnchorElapsedMs);
-      final deceleration = (1.0 - age / _birdDeadReckoningDurationMs).clamp(0.0, 1.0);
-      final speedKmh = _birdSpeedMetersPerSecond * deceleration * 3.6;
-      final speedFactor = (speedKmh / 80.0).clamp(0.0, 1.0);
-      final zoom = 17.8 - 1.25 * speedFactor, tilt = 18.0 + 22.0 * speedFactor;
-      final screenHeight = MediaQuery.sizeOf(context).height;
-      final metersPerPixel = 156543.03392 * math.cos(point.latitude * math.pi / 180).abs() / math.pow(2, zoom);
-      // Reduce forward camera offset: high pitch previously pushed the bird
-      // too close to the bottom edge of the screen.
-      // Keep the vehicle above the bottom route panel. Aim the camera slightly
-      // behind the bird so the map shows more of the road ahead and the marker
-      // cannot disappear underneath the lower overlay.
-      final cameraOffsetMeters = metersPerPixel * screenHeight * 0.12;
-      final cameraTarget = _birdDestinationPoint(point, (bearing + 180.0) % 360.0, cameraOffsetMeters);
-      final options = SymbolOptions(geometry: point, iconImage: 'bake_navigation_arrow',
-          iconSize: 1.90, iconRotate: 0, iconAnchor: 'center');
-      if (_navigationSymbol == null) { _navigationSymbol = await controller.addSymbol(options); }
-      else { await controller.updateSymbol(_navigationSymbol, options); }
-      _lastMarkerPoint = point;
-      if (!_cameraFollowPaused) {
-        _cameraFollowInProgress = true;
-        try {
-          await controller.moveCamera(CameraUpdate.newCameraPosition(CameraPosition(
-            target: cameraTarget, zoom: zoom, bearing: bearing, tilt: tilt,
-          )));
-        } finally { _cameraFollowInProgress = false; }
-      }
-      // Keep the visible route attached to the bird, not several GPS segments behind.
-      if (routeSegmentChanged || now - _lastRemainingRouteDrawMs >= 500) {
-        _lastRemainingRouteDrawMs = now;
-        unawaited(_drawRouteLine(remainingOnly: true));
-      }
-      if (now - _birdGpsAnchorElapsedMs >= _birdDeadReckoningDurationMs &&
-          now - _birdLastFixElapsedMs >= _birdDeadReckoningDurationMs) {
-        _birdSpeedMetersPerSecond = 0; _stopBirdFrameLoop();
-      }
-    } catch (error) {
-      // Do not destroy/recreate the symbol on a transient frame error:
-      // that caused visible blinking. Keep the last valid road-locked marker.
-      debugPrint('BAKE MAPS navigation frame update failed: $error');
-    } finally { _isUpdatingFrame = false; }
-  }
-
   void _stopBirdFrameLoop() {
     final id = _birdFrameCallbackId;
-    if (id != null) SchedulerBinding.instance.cancelFrameCallbackWithId(id);
-    _birdFrameCallbackId = null;
+    // No animation callback is scheduled; keep this method as a safe no-op.
   }
 
   Future<void> _updateNavigationMarker(Position position, {LatLng? forcedPoint}) async {
@@ -890,7 +787,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _lastMarkerPoint = point;
       _birdGpsAnchor = point;
       _birdGpsAnchorElapsedMs = _birdNowMs();
-
       _birdSpeedMetersPerSecond = 0;
       _birdLastFixElapsedMs = _birdNowMs();
       _birdRouteSegmentIndex = 0;
@@ -1933,7 +1829,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     _birdLastAcceptedGpsPoint = null;
     _birdStationaryLocked = false;
     _birdLastFixElapsedMs = 0;
-    _birdGpsFixIntervalMs = 1000;
     setState(() {
       _isNavigating = true;
       _navigationStepIndex = _navigationSteps.length > 1 ? 1 : 0;
