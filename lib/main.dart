@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -101,6 +102,111 @@ List<Map<String, dynamic>> _featuresForMap(List<Map<String, dynamic>> saved) {
   }
   return result;
 }
+
+
+List<Map<String, dynamic>> _decodeGeocoderFeatures(String raw) {
+  final data = jsonDecode(raw) as Map<String, dynamic>;
+  return (data['features'] as List<dynamic>? ?? [])
+      .whereType<Map<String, dynamic>>()
+      .map((feature) {
+        final properties = Map<String, dynamic>.from(feature['properties'] as Map? ?? {});
+        properties['source'] = 'OSM GeoJSON';
+        return <String, dynamic>{...feature, 'properties': properties};
+      }).toList();
+}
+
+String _buildLocalMapStyle(Map<String, dynamic> input) {
+    final styleText = input['styleText'] as String;
+    final pmtilesUrl = input['pmtilesUrl'] as String;
+    final sharedFeatures = (input['sharedFeatures'] as List).cast<Map<String, dynamic>>();
+    final style = jsonDecode(styleText) as Map<String, dynamic>;
+    final styleLayers = style['layers'] as List<dynamic>;
+    final sources = style['sources'] as Map<String, dynamic>;
+    final source = sources['bake-kazakhstan'] as Map<String, dynamic>;
+    source['url'] = pmtilesUrl;
+    try {
+      final trafficText = input['trafficText'] as String?;
+      if (trafficText == null) throw StateError('Traffic data unavailable');
+      final traffic = jsonDecode(trafficText) as Map<String, dynamic>;
+      final features = traffic['features'];
+      if (features is List && features.isNotEmpty) {
+        (sources['bake-shymkent-traffic'] as Map<String, dynamic>)['data'] = traffic;
+      }
+    } catch (_) {
+    }
+    try {
+      final neighbourhoodText = input['neighbourhoodText'] as String?;
+      if (neighbourhoodText == null) throw StateError('Neighbourhood data unavailable');
+      final neighbourhoods = jsonDecode(neighbourhoodText) as Map<String, dynamic>;
+      final features = neighbourhoods['features'];
+      if (features is List && features.isNotEmpty) {
+        (sources['bake-neighborhood-labels'] as Map<String, dynamic>)['data'] = neighbourhoods;
+      }
+    } catch (_) {
+    }
+    sources['bake-admin-edits'] = {'type':'geojson','data':{'type':'FeatureCollection','features':_featuresForMap(sharedFeatures)}};
+    styleLayers.addAll([
+      {'id':'bake-admin-fill','type':'fill','source':'bake-admin-edits','filter':['==',['geometry-type'],'Polygon'],'paint':{'fill-color':'#e9b83f','fill-opacity':0.28}},
+       {'id':'bake-admin-camera-coverage','type':'fill','source':'bake-admin-edits','filter':['==',['get','kind'],'camera_coverage'],'paint':{'fill-color':'#7B1FA2','fill-opacity':0.18,'fill-outline-color':'#7B1FA2'}},
+       {'id':'bake-admin-crossing-zebra','type':'fill','source':'bake-admin-edits','filter':['==',['get','kind'],'crossing_zebra'],'paint':{'fill-color':'#FFFFFF','fill-opacity':0.98,'fill-outline-color':'#555555'}},
+      {'id':'bake-admin-line','type':'line','source':'bake-admin-edits','filter':['all',['==',['geometry-type'],'LineString'],['!=',['get','kind'],'crossing'],['!=',['get','kind'],'street']],'paint':{'line-color':'#2878B8','line-width':['interpolate',['linear'],['zoom'],10,1.3,13,2.4,16,3.4,19,4.8,22,7]}},
+      {'id':'bake-admin-point-marker','type':'circle','source':'bake-admin-edits','filter':['all',['==',['geometry-type'],'Point'],['!=',['get','kind'],'street'],['!=',['get','kind'],'bus_stop'],['!=',['get','kind'],'house_number'],['!=',['get','kind'],'camera'],['!=',['get','kind'],'traffic_light'],['!=',['get','kind'],'road_sign'],['!=',['get','kind'],'speed_bump']],'paint':{'circle-radius':['interpolate',['linear'],['zoom'],10,3,14,5,18,7],'circle-color':['match',['get','kind'],'school','#2E7D32','hospital','#C62828','shop','#EF6C00','crossing','#00838F','parking','#455A64','#F2C94C'],'circle-stroke-color':'#FFFFFF','circle-stroke-width':1.5}},
+      {'id':'bake-admin-camera-icon','type':'symbol','source':'bake-admin-edits','minzoom':11,'filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'camera']],'layout':{'icon-image':'bake_camera','icon-size':['interpolate',['linear'],['zoom'],11,0.4,15,0.7,19,0.9],'icon-anchor':'bottom','icon-allow-overlap':false,'icon-ignore-placement':false}},
+{'id':'bake-admin-traffic-light-icon','type':'symbol','source':'bake-admin-edits','minzoom':11,'filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'traffic_light']],'layout':{'icon-image':'bake_traffic_light','icon-size':['interpolate',['linear'],['zoom'],11,0.4,15,0.7,19,0.9],'icon-anchor':'bottom','icon-allow-overlap':false,'icon-ignore-placement':false}},
+{'id':'bake-admin-speed-bump-icon','type':'symbol','source':'bake-admin-edits','minzoom':12,'filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'speed_bump']],'layout':{'icon-image':'bake_speed_bump','icon-size':['interpolate',['linear'],['zoom'],12,0.4,15,0.7,19,0.9],'icon-anchor':'bottom','icon-allow-overlap':false,'icon-ignore-placement':false}},
+{'id':'bake-admin-road-sign-icon','type':'symbol','source':'bake-admin-edits','minzoom':11,'filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'road_sign']],'layout':{'icon-image':['match',['get','sign_code'],'stop','bake_sign_stop','yield','bake_sign_yield','no_entry','bake_sign_no_entry','speed_20','bake_sign_speed_20','speed_40','bake_sign_speed_40','speed_60','bake_sign_speed_60','speed_80','bake_sign_speed_80','pedestrian','bake_sign_pedestrian','no_parking','bake_sign_no_parking','warning','bake_sign_warning','bake_sign_warning'],'icon-size':['interpolate',['linear'],['zoom'],11,0.4,15,0.7,19,0.9],'icon-anchor':'bottom','icon-allow-overlap':false,'icon-ignore-placement':false}},
+      {'id':'bake-admin-bus-stop-icon','type':'symbol','source':'bake-admin-edits','minzoom':12,'filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'bus_stop']],'layout':{'icon-image':'bake_bus_stop','icon-size':['interpolate',['linear'],['zoom'],12,1.44,16,1.8,19,2.16],'icon-anchor':'center','icon-allow-overlap':true,'icon-ignore-placement':false}},
+      {'id':'bake-admin-bus-stop-label','type':'symbol','source':'bake-admin-edits','minzoom':13,'filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'bus_stop']],'layout':{'text-field':['coalesce',['get','name:ru'],['get','name:kk'],['get','name'],''],'text-font':['Open Sans Regular'],'text-size':['interpolate',['linear'],['zoom'],14.5,10.5,17,14],'text-offset':[0,0.15],'text-anchor':'top','text-max-width':11,'text-allow-overlap':true,'text-ignore-placement':true,'text-optional':true},'paint':{'text-color':'#202020','text-halo-color':'#FFFFFF','text-halo-width':1.6}},
+      {'id':'bake-admin-house-number-label','type':'symbol','source':'bake-admin-edits','minzoom':16,'filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'house_number']],'layout':{'text-field':['coalesce',['get','number'],''],'text-font':['Open Sans Regular'],'text-size':['interpolate',['linear'],['zoom'],16,10,18,12,19,13],'text-offset':[0,0.45],'text-anchor':'top','text-max-width':5,'text-allow-overlap':false,'text-ignore-placement':false},'paint':{'text-color':'#202020','text-halo-color':'#FFFFFF','text-halo-width':1.6}},
+      {'id':'bake-admin-school-label','type':'symbol','source':'bake-admin-edits','minzoom':13.5,'filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'school']],'layout':{'text-field':['coalesce',['get','name'],''],'text-font':['Open Sans Regular'],'text-size':['interpolate',['linear'],['zoom'],14.5,11,17,14],'text-offset':[0,0.15],'text-anchor':'top','text-max-width':10,'text-allow-overlap':true,'text-ignore-placement':true,'text-optional':true},'paint':{'text-color':'#202020','text-halo-color':'#FFFFFF','text-halo-width':1.6}},
+       {'id':'bake-admin-shop-label','type':'symbol','source':'bake-admin-edits','minzoom':10,'filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'shop']],'layout':{'text-field':['coalesce',['get','name'],['get','kind_label'],''],'text-font':['Open Sans Regular'],'text-size':['interpolate',['linear'],['zoom'],10,7,13,9,16,11,19,13],'text-offset':[0,0.15],'text-anchor':'top','text-max-width':10,'text-allow-overlap':true,'text-ignore-placement':true,'text-optional':true},'paint':{'text-color':'#202020','text-halo-color':'#FFFFFF','text-halo-width':1.6}},
+      {'id':'bake-admin-point-label','type':'symbol','source':'bake-admin-edits','minzoom':10,'filter':['all',['==',['geometry-type'],'Point'],['!=',['get','kind'],'bus_stop'],['!=',['get','kind'],'house_number'],['!=',['get','kind'],'school'],['!=',['get','kind'],'shop'],['!=',['get','kind'],'camera'],['!=',['get','kind'],'traffic_light'],['!=',['get','kind'],'road_sign'],['!=',['get','kind'],'speed_bump']],'layout':{'text-field':['coalesce',['get','name'],['get','kind_label'],''],'text-font':['Open Sans Regular'],'text-size':['interpolate',['linear'],['zoom'],10,7,13,9,16,11,19,13],'text-offset':[0,1.3],'text-anchor':'top','text-allow-overlap':false},'paint':{'text-color':'#202020','text-halo-color':'#FFFFFF','text-halo-width':1.6}},
+      {'id':'bake-admin-line-label','type':'symbol','source':'bake-admin-edits','minzoom':13,'filter':['all',['==',['geometry-type'],'LineString'],['==',['get','kind'],'street']],'layout':{'symbol-placement':'line','text-field':['coalesce',['get','name'],['get','kind_label'],''],'text-font':['Open Sans Regular'],'text-size':['interpolate',['linear'],['zoom'],11,7.5,15,10,17,12.5,19,15,22,18],'text-max-width':10,'text-allow-overlap':false,'text-ignore-placement':false},'paint':{'text-color':'#202020','text-halo-color':'#FFFFFF','text-halo-width':1.6}},
+      {'id':'bake-admin-other-line-label','type':'symbol','source':'bake-admin-edits','filter':['all',['==',['geometry-type'],'LineString'],['!=',['get','kind'],'street']],'layout':{'symbol-placement':'line','text-field':['coalesce',['get','name'],['get','kind_label'],''],'text-size':['interpolate',['linear'],['zoom'],10,7,14,9,18,12,20,13],'text-font':['Open Sans Regular'],'text-allow-overlap':false},'paint':{'text-color':'#202020','text-halo-color':'#FFFFFF','text-halo-width':1.6}},
+      {'id':'bake-admin-area-label','type':'symbol','source':'bake-admin-edits','minzoom':11,'filter':['all',['==',['geometry-type'],'Polygon'],['==',['get','kind'],'district']],'layout':{'text-field':['coalesce',['get','name'],['get','kind_label'],''],'text-font':['Open Sans Regular'],'text-size':['interpolate',['linear'],['zoom'],11,8,14,10,17,12,20,14],'text-max-width':12,'text-allow-overlap':false,'text-ignore-placement':false,'text-optional':true},'paint':{'text-color':'#202020','text-halo-color':'#FFFFFF','text-halo-width':1.6}},
+      {'id':'bake-admin-other-area-label','type':'symbol','source':'bake-admin-edits','filter':['all',['==',['geometry-type'],'Polygon'],['!=',['get','kind'],'district']],'layout':{'text-field':['coalesce',['get','name'],['get','kind_label'],''],'text-size':['interpolate',['linear'],['zoom'],9,7,13,9,17,12,20,13],'text-font':['Open Sans Regular'],'text-allow-overlap':false},'paint':{'text-color':'#202020','text-halo-color':'#FFFFFF','text-halo-width':1.6}}
+    ]);
+    sources['bake-school-88'] = {
+      'type': 'geojson',
+      'data': {
+        'type': 'FeatureCollection',
+        'features': [{
+          'type': 'Feature',
+          'properties': {'name': 'Школа № 88'},
+          'geometry': {
+            'type': 'Point',
+            'coordinates': [(input['schoolLongitude'] as num).toDouble(), (input['schoolLatitude'] as num).toDouble()],
+          },
+        }],
+      },
+    };
+    styleLayers.add({
+      'id': 'bake-school-88-label',
+      'type': 'symbol',
+      'source': 'bake-school-88',
+      'minzoom': 13,
+      'layout': {
+        'symbol-placement': 'point',
+        'text-field': ['get', 'name'],
+        'text-font': ['Open Sans Regular'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 13, 10, 17, 14],
+        'text-anchor': 'top',
+        'text-offset': [0, 0.55],
+        'text-max-width': 12,
+        'text-optional': true,
+        'text-allow-overlap': false,
+        'text-ignore-placement': false,
+      },
+      'paint': {
+        'text-color': '#76551F',
+        'text-halo-color': '#FFF9E9',
+        'text-halo-width': 1.8,
+      },
+    });
+
+    return jsonEncode(style);
+  }
+
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -2639,14 +2745,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (_geocoderGeoJsonLoaded) return;
     try {
       final raw = await rootBundle.loadString('data/import/osm-neighborhood-labels.geojson');
-      final data = jsonDecode(raw) as Map<String, dynamic>;
-      _bundledGeocoderFeatures = (data['features'] as List<dynamic>? ?? [])
-          .whereType<Map<String, dynamic>>()
-          .map((feature) {
-            final properties = Map<String, dynamic>.from(feature['properties'] as Map? ?? {});
-            properties['source'] = 'OSM GeoJSON';
-            return <String, dynamic>{...feature, 'properties': properties};
-          }).toList();
+      _bundledGeocoderFeatures = await compute(_decodeGeocoderFeatures, raw);
     } catch (_) {
       _bundledGeocoderFeatures = [];
     } finally {
@@ -2673,100 +2772,28 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   }
 
   Future<void> _applyLocalMap(String pmtilesUrl) async {
-    final styleText = await rootBundle.loadString(
-      'assets/styles/bake-maps.json',
-    );
-    final style = jsonDecode(styleText) as Map<String, dynamic>;
-    final styleLayers = style['layers'] as List<dynamic>;
+    final styleText = await rootBundle.loadString('assets/styles/bake-maps.json');
+    String? trafficText;
+    String? neighbourhoodText;
+    try {
+      trafficText = await rootBundle.loadString('data/import/osm-shymkent-traffic.geojson');
+    } catch (_) {}
+    try {
+      neighbourhoodText = await rootBundle.loadString('data/import/osm-neighborhood-labels.geojson');
+    } catch (_) {}
     await _loadSharedEdits();
-    final sources = style['sources'] as Map<String, dynamic>;
-    final source = sources['bake-kazakhstan'] as Map<String, dynamic>;
-    source['url'] = pmtilesUrl;
-    try {
-      final trafficText = await rootBundle.loadString(
-        'data/import/osm-shymkent-traffic.geojson',
-      );
-      final traffic = jsonDecode(trafficText) as Map<String, dynamic>;
-      final features = traffic['features'];
-      if (features is List && features.isNotEmpty) {
-        (sources['bake-shymkent-traffic'] as Map<String, dynamic>)['data'] = traffic;
-      }
-    } catch (_) {
-    }
-    try {
-      final neighbourhoodText = await rootBundle.loadString(
-        'data/import/osm-neighborhood-labels.geojson',
-      );
-      final neighbourhoods = jsonDecode(neighbourhoodText) as Map<String, dynamic>;
-      final features = neighbourhoods['features'];
-      if (features is List && features.isNotEmpty) {
-        (sources['bake-neighborhood-labels'] as Map<String, dynamic>)['data'] = neighbourhoods;
-      }
-    } catch (_) {
-    }
-    sources['bake-admin-edits'] = {'type':'geojson','data':{'type':'FeatureCollection','features':_featuresForMap(_sharedFeatures)}};
-    styleLayers.addAll([
-      {'id':'bake-admin-fill','type':'fill','source':'bake-admin-edits','filter':['==',['geometry-type'],'Polygon'],'paint':{'fill-color':'#e9b83f','fill-opacity':0.28}},
-       {'id':'bake-admin-camera-coverage','type':'fill','source':'bake-admin-edits','filter':['==',['get','kind'],'camera_coverage'],'paint':{'fill-color':'#7B1FA2','fill-opacity':0.18,'fill-outline-color':'#7B1FA2'}},
-       {'id':'bake-admin-crossing-zebra','type':'fill','source':'bake-admin-edits','filter':['==',['get','kind'],'crossing_zebra'],'paint':{'fill-color':'#FFFFFF','fill-opacity':0.98,'fill-outline-color':'#555555'}},
-      {'id':'bake-admin-line','type':'line','source':'bake-admin-edits','filter':['all',['==',['geometry-type'],'LineString'],['!=',['get','kind'],'crossing'],['!=',['get','kind'],'street']],'paint':{'line-color':'#2878B8','line-width':['interpolate',['linear'],['zoom'],10,1.3,13,2.4,16,3.4,19,4.8,22,7]}},
-      {'id':'bake-admin-point-marker','type':'circle','source':'bake-admin-edits','filter':['all',['==',['geometry-type'],'Point'],['!=',['get','kind'],'street'],['!=',['get','kind'],'bus_stop'],['!=',['get','kind'],'house_number'],['!=',['get','kind'],'camera'],['!=',['get','kind'],'traffic_light'],['!=',['get','kind'],'road_sign'],['!=',['get','kind'],'speed_bump']],'paint':{'circle-radius':['interpolate',['linear'],['zoom'],10,3,14,5,18,7],'circle-color':['match',['get','kind'],'school','#2E7D32','hospital','#C62828','shop','#EF6C00','crossing','#00838F','parking','#455A64','#F2C94C'],'circle-stroke-color':'#FFFFFF','circle-stroke-width':1.5}},
-      {'id':'bake-admin-camera-icon','type':'symbol','source':'bake-admin-edits','minzoom':11,'filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'camera']],'layout':{'icon-image':'bake_camera','icon-size':['interpolate',['linear'],['zoom'],11,0.4,15,0.7,19,0.9],'icon-anchor':'bottom','icon-allow-overlap':false,'icon-ignore-placement':false}},
-{'id':'bake-admin-traffic-light-icon','type':'symbol','source':'bake-admin-edits','minzoom':11,'filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'traffic_light']],'layout':{'icon-image':'bake_traffic_light','icon-size':['interpolate',['linear'],['zoom'],11,0.4,15,0.7,19,0.9],'icon-anchor':'bottom','icon-allow-overlap':false,'icon-ignore-placement':false}},
-{'id':'bake-admin-speed-bump-icon','type':'symbol','source':'bake-admin-edits','minzoom':12,'filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'speed_bump']],'layout':{'icon-image':'bake_speed_bump','icon-size':['interpolate',['linear'],['zoom'],12,0.4,15,0.7,19,0.9],'icon-anchor':'bottom','icon-allow-overlap':false,'icon-ignore-placement':false}},
-{'id':'bake-admin-road-sign-icon','type':'symbol','source':'bake-admin-edits','minzoom':11,'filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'road_sign']],'layout':{'icon-image':['match',['get','sign_code'],'stop','bake_sign_stop','yield','bake_sign_yield','no_entry','bake_sign_no_entry','speed_20','bake_sign_speed_20','speed_40','bake_sign_speed_40','speed_60','bake_sign_speed_60','speed_80','bake_sign_speed_80','pedestrian','bake_sign_pedestrian','no_parking','bake_sign_no_parking','warning','bake_sign_warning','bake_sign_warning'],'icon-size':['interpolate',['linear'],['zoom'],11,0.4,15,0.7,19,0.9],'icon-anchor':'bottom','icon-allow-overlap':false,'icon-ignore-placement':false}},
-      {'id':'bake-admin-bus-stop-icon','type':'symbol','source':'bake-admin-edits','minzoom':12,'filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'bus_stop']],'layout':{'icon-image':'bake_bus_stop','icon-size':['interpolate',['linear'],['zoom'],12,1.44,16,1.8,19,2.16],'icon-anchor':'center','icon-allow-overlap':true,'icon-ignore-placement':false}},
-      {'id':'bake-admin-bus-stop-label','type':'symbol','source':'bake-admin-edits','minzoom':13,'filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'bus_stop']],'layout':{'text-field':['coalesce',['get','name:ru'],['get','name:kk'],['get','name'],''],'text-font':['Open Sans Regular'],'text-size':['interpolate',['linear'],['zoom'],14.5,10.5,17,14],'text-offset':[0,0.15],'text-anchor':'top','text-max-width':11,'text-allow-overlap':true,'text-ignore-placement':true,'text-optional':true},'paint':{'text-color':'#202020','text-halo-color':'#FFFFFF','text-halo-width':1.6}},
-      {'id':'bake-admin-house-number-label','type':'symbol','source':'bake-admin-edits','minzoom':16,'filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'house_number']],'layout':{'text-field':['coalesce',['get','number'],''],'text-font':['Open Sans Regular'],'text-size':['interpolate',['linear'],['zoom'],16,10,18,12,19,13],'text-offset':[0,0.45],'text-anchor':'top','text-max-width':5,'text-allow-overlap':false,'text-ignore-placement':false},'paint':{'text-color':'#202020','text-halo-color':'#FFFFFF','text-halo-width':1.6}},
-      {'id':'bake-admin-school-label','type':'symbol','source':'bake-admin-edits','minzoom':13.5,'filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'school']],'layout':{'text-field':['coalesce',['get','name'],''],'text-font':['Open Sans Regular'],'text-size':['interpolate',['linear'],['zoom'],14.5,11,17,14],'text-offset':[0,0.15],'text-anchor':'top','text-max-width':10,'text-allow-overlap':true,'text-ignore-placement':true,'text-optional':true},'paint':{'text-color':'#202020','text-halo-color':'#FFFFFF','text-halo-width':1.6}},
-       {'id':'bake-admin-shop-label','type':'symbol','source':'bake-admin-edits','minzoom':10,'filter':['all',['==',['geometry-type'],'Point'],['==',['get','kind'],'shop']],'layout':{'text-field':['coalesce',['get','name'],['get','kind_label'],''],'text-font':['Open Sans Regular'],'text-size':['interpolate',['linear'],['zoom'],10,7,13,9,16,11,19,13],'text-offset':[0,0.15],'text-anchor':'top','text-max-width':10,'text-allow-overlap':true,'text-ignore-placement':true,'text-optional':true},'paint':{'text-color':'#202020','text-halo-color':'#FFFFFF','text-halo-width':1.6}},
-      {'id':'bake-admin-point-label','type':'symbol','source':'bake-admin-edits','minzoom':10,'filter':['all',['==',['geometry-type'],'Point'],['!=',['get','kind'],'bus_stop'],['!=',['get','kind'],'house_number'],['!=',['get','kind'],'school'],['!=',['get','kind'],'shop'],['!=',['get','kind'],'camera'],['!=',['get','kind'],'traffic_light'],['!=',['get','kind'],'road_sign'],['!=',['get','kind'],'speed_bump']],'layout':{'text-field':['coalesce',['get','name'],['get','kind_label'],''],'text-font':['Open Sans Regular'],'text-size':['interpolate',['linear'],['zoom'],10,7,13,9,16,11,19,13],'text-offset':[0,1.3],'text-anchor':'top','text-allow-overlap':false},'paint':{'text-color':'#202020','text-halo-color':'#FFFFFF','text-halo-width':1.6}},
-      {'id':'bake-admin-line-label','type':'symbol','source':'bake-admin-edits','minzoom':13,'filter':['all',['==',['geometry-type'],'LineString'],['==',['get','kind'],'street']],'layout':{'symbol-placement':'line','text-field':['coalesce',['get','name'],['get','kind_label'],''],'text-font':['Open Sans Regular'],'text-size':['interpolate',['linear'],['zoom'],11,7.5,15,10,17,12.5,19,15,22,18],'text-max-width':10,'text-allow-overlap':false,'text-ignore-placement':false},'paint':{'text-color':'#202020','text-halo-color':'#FFFFFF','text-halo-width':1.6}},
-      {'id':'bake-admin-other-line-label','type':'symbol','source':'bake-admin-edits','filter':['all',['==',['geometry-type'],'LineString'],['!=',['get','kind'],'street']],'layout':{'symbol-placement':'line','text-field':['coalesce',['get','name'],['get','kind_label'],''],'text-size':['interpolate',['linear'],['zoom'],10,7,14,9,18,12,20,13],'text-font':['Open Sans Regular'],'text-allow-overlap':false},'paint':{'text-color':'#202020','text-halo-color':'#FFFFFF','text-halo-width':1.6}},
-      {'id':'bake-admin-area-label','type':'symbol','source':'bake-admin-edits','minzoom':11,'filter':['all',['==',['geometry-type'],'Polygon'],['==',['get','kind'],'district']],'layout':{'text-field':['coalesce',['get','name'],['get','kind_label'],''],'text-font':['Open Sans Regular'],'text-size':['interpolate',['linear'],['zoom'],11,8,14,10,17,12,20,14],'text-max-width':12,'text-allow-overlap':false,'text-ignore-placement':false,'text-optional':true},'paint':{'text-color':'#202020','text-halo-color':'#FFFFFF','text-halo-width':1.6}},
-      {'id':'bake-admin-other-area-label','type':'symbol','source':'bake-admin-edits','filter':['all',['==',['geometry-type'],'Polygon'],['!=',['get','kind'],'district']],'layout':{'text-field':['coalesce',['get','name'],['get','kind_label'],''],'text-size':['interpolate',['linear'],['zoom'],9,7,13,9,17,12,20,13],'text-font':['Open Sans Regular'],'text-allow-overlap':false},'paint':{'text-color':'#202020','text-halo-color':'#FFFFFF','text-halo-width':1.6}}
-    ]);
-    sources['bake-school-88'] = {
-      'type': 'geojson',
-      'data': {
-        'type': 'FeatureCollection',
-        'features': [{
-          'type': 'Feature',
-          'properties': {'name': 'Школа № 88'},
-          'geometry': {
-            'type': 'Point',
-            'coordinates': [_school88Longitude, _school88Latitude],
-          },
-        }],
-      },
-    };
-    styleLayers.add({
-      'id': 'bake-school-88-label',
-      'type': 'symbol',
-      'source': 'bake-school-88',
-      'minzoom': 13,
-      'layout': {
-        'symbol-placement': 'point',
-        'text-field': ['get', 'name'],
-        'text-font': ['Open Sans Regular'],
-        'text-size': ['interpolate', ['linear'], ['zoom'], 13, 10, 17, 14],
-        'text-anchor': 'top',
-        'text-offset': [0, 0.55],
-        'text-max-width': 12,
-        'text-optional': true,
-        'text-allow-overlap': false,
-        'text-ignore-placement': false,
-      },
-      'paint': {
-        'text-color': '#76551F',
-        'text-halo-color': '#FFF9E9',
-        'text-halo-width': 1.8,
-      },
+    final styleJson = await compute(_buildLocalMapStyle, <String, dynamic>{
+      'styleText': styleText,
+      'trafficText': trafficText,
+      'neighbourhoodText': neighbourhoodText,
+      'sharedFeatures': _sharedFeatures,
+      'pmtilesUrl': pmtilesUrl,
+      'schoolLongitude': _school88Longitude,
+      'schoolLatitude': _school88Latitude,
     });
-
     if (!mounted) return;
     setState(() {
-      _styleString = jsonEncode(style);
+      _styleString = styleJson;
       _dayStyleString = _styleString;
       _hasLocalMap = true;
       _mapLoaded = false;
