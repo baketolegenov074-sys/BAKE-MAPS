@@ -294,6 +294,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   int _birdLastCameraUpdateMs = 0;
   int _birdLastSourceUpdateMs = 0;
   bool _birdCameraUpdateInProgress = false;
+  int _cameraFollowIgnoreUntilMs = 0;
   double _birdSpeedMetersPerSecond = 0;
   double _birdHeading = 0;
   double _birdCorrectionLatitude = 0;
@@ -387,11 +388,18 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       );
       await _updateUserPosition(position);
       await _positionSubscription?.cancel();
+      final streamSettings = defaultTargetPlatform == TargetPlatform.android
+          ? AndroidSettings(
+              accuracy: LocationAccuracy.bestForNavigation,
+              distanceFilter: 0,
+              intervalDuration: const Duration(milliseconds: 500),
+            )
+          : const LocationSettings(
+              accuracy: LocationAccuracy.bestForNavigation,
+              distanceFilter: 0,
+            );
       _positionSubscription = Geolocator.getPositionStream(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          distanceFilter: 2,
-        ),
+        locationSettings: streamSettings,
       ).listen(_updateUserPosition);
     } catch (error) {
       if (mounted) _showMessage('Не удалось определить GPS: $error');
@@ -406,7 +414,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       if (!position.accuracy.isFinite || position.accuracy > 25) return;
       // Reject stale/out-of-order fixes before they can advance route progress.
       final timestampAge = DateTime.now().difference(position.timestamp).inMilliseconds;
-      if (timestampAge > 2500 || timestampAge < -1000) return;
+      if (timestampAge > 4000 || timestampAge < -1000) return;
       final fixElapsed = _birdNowMs() - timestampAge.clamp(0, 1500).toInt();
       if (_birdLastFixElapsedMs > 0 && fixElapsed <= _birdLastFixElapsedMs) return;
     }
@@ -415,7 +423,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       if (lastAccepted != null) {
         final drift = Geolocator.distanceBetween(lastAccepted.latitude, lastAccepted.longitude,
             position.latitude, position.longitude);
-        if (drift < 1.5) {
+        if (drift < 0.8) {
           setState(() => _currentPosition = position);
           if (!_birdStationaryLocked) _freezeBirdAtCurrentPosition();
           _birdStationaryLocked = true;
@@ -485,8 +493,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   int _routeSearchEndIndex(int start) {
     if (_routePoints.length < 2) return start;
     final speed = _currentPosition?.speed ?? 0.0;
-    final lookAheadMeters = (speed.isFinite ? speed * 2.5 + 35.0 : 60.0)
-        .clamp(60.0, 120.0).toDouble();
+    final lookAheadMeters = (speed.isFinite ? speed * 3.0 + 80.0 : 150.0)
+        .clamp(150.0, 250.0).toDouble();
     var coveredMeters = 0.0;
     var end = start;
     while (end < _routePoints.length - 2 && coveredMeters < lookAheadMeters) {
@@ -576,7 +584,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   LatLng? _birdPositionAt(int nowMs) {
     final anchor = _birdGpsAnchor ?? _lastMarkerPoint;
     if (anchor == null) return null;
-    final horizon = (_birdGpsFixIntervalMs + 400).clamp(0, 1500).toInt();
+    final horizon = (_birdGpsFixIntervalMs + 500).clamp(0, 3000).toInt();
     final age = (nowMs - _birdGpsAnchorElapsedMs).clamp(0, horizon).toInt();
     final predicted = _birdSpeedMetersPerSecond >= 0.3
         ? _birdDestinationPoint(anchor, _birdHeading, _birdSpeedMetersPerSecond * age / 1000.0)
@@ -606,19 +614,33 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final timestampAge = DateTime.now().difference(position.timestamp).inMilliseconds.clamp(0, 1500).toInt();
     final fixElapsed = now - timestampAge;
     if (_birdLastFixElapsedMs > 0 && fixElapsed <= _birdLastFixElapsedMs) return;
+    var elapsedSeconds = 0.0;
+    var derivedSpeed = 0.0;
     if (_birdLastFixElapsedMs > 0) {
-      final elapsedSeconds = math.max(0, fixElapsed - _birdLastFixElapsedMs) / 1000.0;
+      elapsedSeconds = math.max(0, fixElapsed - _birdLastFixElapsedMs) / 1000.0;
       final displacement = Geolocator.distanceBetween(
         _lastMarkerPoint?.latitude ?? target.latitude,
         _lastMarkerPoint?.longitude ?? target.longitude,
         target.latitude, target.longitude);
-      final moving = position.speed.isFinite && position.speed >= 0.3;
-      final allowed = moving
-          ? math.max(10.0, math.min(55.0, position.speed * elapsedSeconds * 1.8 + 8.0))
-          : 6.0;
+      final previousGps = _birdLastAcceptedGpsPoint;
+      if (previousGps != null && elapsedSeconds >= 0.25) {
+        final gpsDisplacement = Geolocator.distanceBetween(
+          previousGps.latitude, previousGps.longitude, target.latitude, target.longitude);
+        if (gpsDisplacement.isFinite) derivedSpeed = gpsDisplacement / elapsedSeconds;
+      }
+      final reportedSpeed = position.speed.isFinite && position.speed >= 0
+          ? position.speed : 0.0;
+      final speedForFilter = reportedSpeed >= 0.3 && reportedSpeed <= 45.0
+          ? reportedSpeed : derivedSpeed.clamp(0.0, 45.0).toDouble();
+      final allowed = math.max(12.0,
+          math.min(65.0, math.max(speedForFilter, 2.0) * elapsedSeconds * 2.2 + 10.0));
       if (!displacement.isFinite || displacement > allowed) return;
     }
-    final moving = position.speed.isFinite && position.speed >= 0.3;
+    final reportedSpeed = position.speed.isFinite && position.speed >= 0
+        ? position.speed : 0.0;
+    final speedForMotion = reportedSpeed >= 0.3 && reportedSpeed <= 45.0
+        ? reportedSpeed : derivedSpeed.clamp(0.0, 45.0).toDouble();
+    final moving = speedForMotion >= 0.3;
     if (_birdLastFixElapsedMs > 0 && fixElapsed > _birdLastFixElapsedMs) {
       _birdGpsFixIntervalMs = (fixElapsed - _birdLastFixElapsedMs).clamp(250, 2500).toInt();
     }
@@ -638,14 +660,14 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         ? (_birdPositionAt(now) ?? _lastMarkerPoint ?? target) : target;
     final ageAtReceipt = (now - fixElapsed).clamp(0, 1500).toInt();
     final baseAtNow = moving
-        ? _birdDestinationPoint(target, _birdBearingTo, position.speed * ageAtReceipt / 1000.0)
+        ? _birdDestinationPoint(target, _birdBearingTo, speedForMotion * ageAtReceipt / 1000.0)
         : target;
     _birdCorrectionLatitude = currentVisible.latitude - baseAtNow.latitude;
     _birdCorrectionLongitude = currentVisible.longitude - baseAtNow.longitude;
     _birdCorrectionStartedAtMs = now;
     _birdGpsAnchor = target;
     _birdGpsAnchorElapsedMs = fixElapsed;
-    _birdSpeedMetersPerSecond = moving ? position.speed : 0.0;
+    _birdSpeedMetersPerSecond = moving ? speedForMotion : 0.0;
     _birdHeading = _birdBearingTo;
     _birdLastAcceptedGpsPoint = LatLng(position.latitude, position.longitude);
     _birdLastFixElapsedMs = fixElapsed;
@@ -682,7 +704,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final tilt = 18.0 + 22.0 * (speedKmh / 80.0).clamp(0.0, 1.0);
       _cameraFollowInProgress = true;
       try {
-        await controller.animateCamera(
+        _cameraFollowIgnoreUntilMs = _birdNowMs() + 210;
+      await controller.animateCamera(
           CameraUpdate.newCameraPosition(CameraPosition(target: point, zoom: zoom, bearing: bearing, tilt: tilt)),
           duration: const Duration(milliseconds: 120),
         );
@@ -739,7 +762,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (!mounted || !_isNavigating || !_birdStyleReady || controller == null || !_mapLoaded ||
         _birdFrameRenderInProgress) return;
     final now = _birdNowMs();
-    if (_birdLastFixElapsedMs > 0 && now - _birdLastFixElapsedMs > 5000) {
+    if (_birdLastFixElapsedMs > 0 && now - _birdLastFixElapsedMs > 10000) {
       _stopBirdFrameLoop();
       return;
     }
@@ -2723,7 +2746,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
             onCameraMove: (position) {
               final previousTarget = _lastObservedCameraTarget;
               final previousZoom = _lastObservedCameraZoom;
-              if (!_cameraFollowInProgress && previousTarget != null && previousZoom != null) {
+              if (!_cameraFollowInProgress &&
+                  _birdNowMs() > _cameraFollowIgnoreUntilMs &&
+                  previousTarget != null && previousZoom != null) {
                 final moved = Geolocator.distanceBetween(
                   previousTarget.latitude, previousTarget.longitude,
                   position.target.latitude, position.target.longitude,
@@ -2732,7 +2757,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
                 if (moved || zoomed) {
                   _cameraFollowPaused = true;
                   _cameraFollowHoldTimer?.cancel();
-                  _cameraFollowHoldTimer = Timer(const Duration(seconds: 15), () {
+                  _cameraFollowHoldTimer = Timer(const Duration(seconds: 6), () {
                     if (mounted) setState(() => _cameraFollowPaused = false);
                   });
                 }
