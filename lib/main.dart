@@ -467,9 +467,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       return raw;
     }
     final lastSegment = _routeProgressIndex.clamp(0, _routePoints.length - 2).toInt();
-    // Keep matching the active road route even when GPS is displaced by up to 40 m.
-    final start = math.max(0, lastSegment - 8).toInt();
-    final end = math.min(_routePoints.length - 2, lastSegment + 45).toInt();
+    // Match only the immediate route neighborhood. A wide look-ahead can
+    // select a distant parallel/looping segment and teleport progress across town.
+    final start = math.max(0, lastSegment - 1).toInt();
+    final end = math.min(_routePoints.length - 2, lastSegment + 4).toInt();
     final latScale = 111320.0;
     final lonScale = 111320.0 * math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
     var bestScore = double.infinity, bestDistance = double.infinity;
@@ -558,9 +559,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   LatLng _snapBirdToRemainingRoute(LatLng position) {
     if (_routePoints.length < 2) return position;
     final lastSegment = _birdRouteSegmentIndex.clamp(0, _routePoints.length - 2).toInt();
-    // Keep the bird magnetically attached to the route within a 40 m GPS radius.
-    final first = math.max(0, lastSegment - 8).toInt();
-    final last = math.min(_routePoints.length - 2, lastSegment + 45).toInt();
+    // Keep the bird on the immediate route neighborhood; never jump to a
+    // distant segment merely because a noisy GPS fix is closer to it.
+    final first = math.max(0, lastSegment - 1).toInt();
+    final last = math.min(_routePoints.length - 2, lastSegment + 4).toInt();
     final latScale = 111320.0;
     final lonScale = 111320.0 * math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
     var bestDistance = double.infinity, bestScore = double.infinity;
