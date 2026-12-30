@@ -464,11 +464,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       return raw;
     }
     final lastSegment = _routeProgressIndex.clamp(0, _routePoints.length - 2).toInt();
-    final initialApproach = _routeProgressIndex <= 1;
-    final start = initialApproach ? 0 : math.max(0, lastSegment - 8).toInt();
-    final end = initialApproach
-        ? math.min(_routePoints.length - 2, 3).toInt()
-        : math.min(_routePoints.length - 2, lastSegment + 45).toInt();
+    // Keep matching the active road route even when GPS is displaced by up to 40 m.
+    final start = math.max(0, lastSegment - 8).toInt();
+    final end = math.min(_routePoints.length - 2, lastSegment + 45).toInt();
     final latScale = 111320.0;
     final lonScale = 111320.0 * math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
     var bestScore = double.infinity, bestDistance = double.infinity;
@@ -479,8 +477,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     for (var i = start; i <= end; i++) {
       final a = _routePoints[i], b = _routePoints[i + 1];
       final segmentBearing = _bearingBetween(a, b);
-      if (!initialApproach && hasCourse &&
-          _angleDifference(position.heading, segmentBearing).abs() >= 50) continue;
+      // Course can be unreliable while parked or in a parking area.
+      // Do not reject the road projection solely because GPS heading disagrees.
       final ax = (a.longitude - position.longitude) * lonScale;
       final ay = (a.latitude - position.latitude) * latScale;
       final bx = (b.longitude - position.longitude) * lonScale;
@@ -497,8 +495,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       }
     }
     _lastRouteMatchDistanceMeters = bestDistance;
-    final maxMatchDistance = initialApproach ? 60.0 : 30.0;
-    if (bestPoint == null || bestDistance > maxMatchDistance) return raw;
+    if (bestPoint == null || bestDistance > 40.0) return raw;
     _routeProgressIndex = bestSegment;
     _birdRouteSegmentIndex = bestSegment;
     _navigationBearing = bestBearing;
@@ -559,19 +556,16 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   LatLng _snapBirdToRemainingRoute(LatLng position) {
     if (_routePoints.length < 2) return position;
     final lastSegment = _birdRouteSegmentIndex.clamp(0, _routePoints.length - 2).toInt();
-    final initialApproach = _birdRouteSegmentIndex <= 1;
-    final first = initialApproach ? 0 : math.max(0, lastSegment - 8).toInt();
-    final last = initialApproach
-        ? math.min(_routePoints.length - 2, 3).toInt()
-        : math.min(_routePoints.length - 2, lastSegment + 45).toInt();
+    // Keep the bird magnetically attached to the route within a 40 m GPS radius.
+    final first = math.max(0, lastSegment - 8).toInt();
+    final last = math.min(_routePoints.length - 2, lastSegment + 45).toInt();
     final latScale = 111320.0;
     final lonScale = 111320.0 * math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
     var bestDistance = double.infinity, bestScore = double.infinity;
     var bestIndex = lastSegment, bestT = 0.0, bestBearing = _birdHeading;
     for (var i = first; i <= last; i++) {
       final a = _routePoints[i], b = _routePoints[i + 1], bearing = _bearingBetween(a, b);
-      if (!initialApproach && _birdSpeedMetersPerSecond >= 1.0 &&
-          _angleDifference(_birdHeading, bearing).abs() >= 50) continue;
+      // Route geometry is authoritative; noisy GPS course must not detach the bird.
       final ax = (a.longitude - position.longitude) * lonScale, ay = (a.latitude - position.latitude) * latScale;
       final bx = (b.longitude - position.longitude) * lonScale, by = (b.latitude - position.latitude) * latScale;
       final dx = bx - ax, dy = by - ay, lengthSquared = dx * dx + dy * dy;
@@ -581,8 +575,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       final score = distance + penalty;
       if (score < bestScore) { bestScore = score; bestDistance = distance; bestIndex = i; bestT = t; bestBearing = bearing; }
     }
-    final maxMatchDistance = initialApproach ? 60.0 : 30.0;
-    if (!bestDistance.isFinite || bestDistance > maxMatchDistance) return position;
+    if (!bestDistance.isFinite || bestDistance > 40.0) return position;
     _birdRouteSegmentIndex = bestIndex; _routeProgressIndex = bestIndex; _navigationBearing = bestBearing;
     final a = _routePoints[bestIndex], b = _routePoints[bestIndex + 1];
     return LatLng(a.latitude + (b.latitude - a.latitude) * bestT,
@@ -1719,38 +1712,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         _showMessage('Нажмите «Загрузить граф (.bri)» внизу справа');
         return;
       }
-      // Snap the parked GPS fix to the road graph before routing. This keeps
-      // the route origin on the road instead of drawing a diagonal from a
-      // parking position to the first road node.
-      var routeStartLatitude = origin.latitude;
-      var routeStartLongitude = origin.longitude;
-      try {
-        final moving = origin.speed.isFinite && origin.speed >= 0.8 &&
-            origin.heading.isFinite && origin.heading >= 0 && origin.heading <= 360;
-        final startSnap = await _routerChannel.invokeMapMethod<String, dynamic>(
-          'snapToRoad',
-          {
-            'latitude': origin.latitude,
-            'longitude': origin.longitude,
-            'maxDistanceMeters': 60.0,
-            'bearing': moving ? origin.heading : null,
-            'speedKmh': moving ? math.max(origin.speed * 3.6, 30.0) : 0.0,
-          },
-        );
-        final snappedLatitude = (startSnap?['latitude'] as num?)?.toDouble();
-        final snappedLongitude = (startSnap?['longitude'] as num?)?.toDouble();
-        final snapDistance = (startSnap?['distanceMeters'] as num?)?.toDouble();
-        if (snappedLatitude != null && snappedLongitude != null &&
-            snapDistance != null && snapDistance.isFinite && snapDistance <= 60.0) {
-          routeStartLatitude = snappedLatitude;
-          routeStartLongitude = snappedLongitude;
-        }
-      } catch (error) {
-        debugPrint('BAKE MAPS route start snap unavailable: $error');
-      }
-      if (!mounted || requestId != _routeRequestId || _selectedPoint == null) return;
+      // CompactGraphRouter.buildRoute performs the authoritative road-edge snap
+      // and returns that projected road coordinate as the first route point.
       final result = await _routerChannel.invokeMapMethod<String, dynamic>('buildRoute', {
-        'startLat': routeStartLatitude, 'startLon': routeStartLongitude,
+        'startLat': origin.latitude, 'startLon': origin.longitude,
         'endLat': destination.latitude, 'endLon': destination.longitude,
         'startBearing': origin.heading.isFinite && origin.speed >= 0.8 ? origin.heading : null,
         'startSpeedKmh': (origin.speed * 3.6).clamp(0.0, 250.0),
