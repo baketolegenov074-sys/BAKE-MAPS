@@ -2034,6 +2034,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _showMessage('Для начала поездки включите GPS.');
       return;
     }
+    _cameraFollowHoldTimer?.cancel();
+    _cameraFollowPaused = false;
     _birdLastFixElapsedMs = 0;
     _birdGpsAnchor = _routePoints.first;
     _birdGpsAnchorElapsedMs = _birdNowMs();
@@ -2053,15 +2055,32 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     try { await _routerChannel.invokeMethod('setNavigationScreenOn', true); } catch (_) {}
     await _startBirdMotionFusion();
     await _updateNavigationProgress(_currentPosition!);
-    // Start with the same route bearing used by the preview camera. Do not
-    // ease from north: that turns the whole map sideways during startup.
-    _birdBearingTo = _navigationBearing;
-    _birdHeading = _navigationBearing;
-    // Begin exactly at the router's road-snapped first point, not at the
-    // original GPS fix which may still be inside a parking area.
+    // Lock startup orientation to the first routed road segment. The initial
+    // GPS match can select a nearby later segment while the vehicle is parked.
     final routeStart = _routePoints.first;
+    final routeBearing = _bearingBetween(routeStart, _routePoints[1]);
+    _navigationBearing = routeBearing;
+    _birdBearingTo = routeBearing;
+    _birdHeading = routeBearing;
     _lastMarkerPoint = routeStart;
     _acceptBirdGpsFix(_currentPosition!, routeStart);
+    // Apply the route-up camera before the first navigation frame, rather than
+    // waiting for the periodic camera-follow loop to rotate the map.
+    final controller = _mapController;
+    if (controller != null && _mapLoaded) {
+      _cameraFollowInProgress = true;
+      try {
+        _cameraFollowIgnoreUntilMs = _birdNowMs() + 350;
+        await controller.animateCamera(
+          CameraUpdate.newCameraPosition(CameraPosition(
+            target: routeStart, zoom: 17.8, bearing: routeBearing, tilt: 45,
+          )),
+          duration: const Duration(milliseconds: 180),
+        );
+      } finally {
+        _cameraFollowInProgress = false;
+      }
+    }
     await _drawUserLocation();
   }
 
@@ -2804,7 +2823,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
                 if (moved || zoomed) {
                   _cameraFollowPaused = true;
                   _cameraFollowHoldTimer?.cancel();
-                  _cameraFollowHoldTimer = Timer(const Duration(seconds: 6), () {
+                  _cameraFollowHoldTimer = Timer(const Duration(seconds: 9), () {
                     if (mounted) setState(() => _cameraFollowPaused = false);
                   });
                 }
