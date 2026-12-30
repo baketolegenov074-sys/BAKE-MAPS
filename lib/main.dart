@@ -474,8 +474,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         },
       );
       int? roadLimit = (snap?['speedKmh'] as num?)?.round();
-      // The city graph stores tertiary defaults as 50 km/h. BAKE's urban
-      // display policy treats ordinary through-streets and bypass roads as 60.
       if (roadLimit == 50) roadLimit = 60;
 
       var nearestSchool = double.infinity;
@@ -486,7 +484,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         final properties = feature['properties'];
         final geometry = feature['geometry'];
         if (properties is! Map || geometry is! Map ||
-            geometry['type'] != 'Point') continue;
+            geometry['type'] != 'Point') {
+          continue;
+        }
         final kind = (properties['kind'] ?? '').toString().toLowerCase();
         final distance = _distanceToFeature(feature);
         if (!distance.isFinite) continue;
@@ -496,7 +496,39 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           nearestBump = distance;
         } else if (kind == 'road_sign') {
           final code = (properties['sign_code'] ?? '').toString().toLowerCase();
-          final match = RegExp(r'^speed_(20|40|60|80|110|120)
+          final match = RegExp(r'^speed_(20|40|60|80|110|120)$').firstMatch(code);
+          if (match != null && distance < nearestSpeedSign) {
+            nearestSpeedSign = distance;
+            signedLimit = int.tryParse(match.group(1)!);
+          }
+        }
+      }
+
+      final bumpActive = nearestBump <= (_speedBumpActive ? 28.0 : 20.0);
+      final schoolActive = nearestSchool <= (_schoolZoneActive ? 95.0 : 80.0);
+      if (bumpActive) {
+        roadLimit = 20;
+      } else if (schoolActive) {
+        roadLimit = 40;
+      } else if (signedLimit != null && nearestSpeedSign <= 35.0) {
+        roadLimit = signedLimit;
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _displaySpeedKmh = actualSpeed;
+        _speedBumpActive = bumpActive;
+        _schoolZoneActive = schoolActive;
+        if (roadLimit != null) _displaySpeedLimitKmh = roadLimit;
+      });
+    } catch (error) {
+      debugPrint('BAKE MAPS speed indicator update failed: $error');
+    } finally {
+      _speedLookupInProgress = false;
+    }
+  }
+
+  Future<void> _updateUserPosition(Position position) async {
     if (!mounted) return;
     if (_isNavigating) {
       if (!position.accuracy.isFinite || position.accuracy > 35) return;
@@ -526,7 +558,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     await _drawUserLocation();
     await _followUserCamera(position);
   }
-
   Future<void> _drawUserLocation() async {
     final controller = _mapController;
     final position = _currentPosition;
