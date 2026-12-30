@@ -2145,7 +2145,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
             if (_lastMarkerPoint != null) _lastMarkerPoint!,
             ..._routePoints.skip((_birdRouteSegmentIndex + 1).clamp(0, _routePoints.length).toInt()),
           ]
-        : _routePoints;
+        : List<LatLng>.of(_routePoints);
     if (routeCoordinates.length < 2) return;
     // Continue the active green route from the snapped road point to B.
     // Keep the router's exact access geometry; only its visual segmentation changes.
