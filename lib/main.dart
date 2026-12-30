@@ -460,6 +460,24 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   double _lastRouteMatchDistanceMeters = double.infinity;
 
+  int _routeSearchEndIndex(int start) {
+    if (_routePoints.length < 2) return start;
+    final speed = _currentPosition?.speed ?? 0.0;
+    final lookAheadMeters = (speed.isFinite ? speed * 2.5 + 35.0 : 60.0)
+        .clamp(60.0, 120.0).toDouble();
+    var coveredMeters = 0.0;
+    var end = start;
+    while (end < _routePoints.length - 2 && coveredMeters < lookAheadMeters) {
+      final a = _routePoints[end];
+      final b = _routePoints[end + 1];
+      coveredMeters += Geolocator.distanceBetween(
+        a.latitude, a.longitude, b.latitude, b.longitude,
+      );
+      end++;
+    }
+    return end;
+  }
+
   LatLng _snapPositionToActiveRoute(Position position) {
     final raw = LatLng(position.latitude, position.longitude);
     if (!_isNavigating || _routePoints.length < 2) {
@@ -467,11 +485,11 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       return raw;
     }
     final lastSegment = _routeProgressIndex.clamp(0, _routePoints.length - 2).toInt();
-    // Match only the immediate route neighborhood. A wide look-ahead can
-    // select a distant parallel/looping segment and teleport progress across town.
-    // Navigation progress is monotonic: never rematch behind the passed segment.
+    // Search a distance-based forward window: dense route geometry must not
+    // trap matching inside a fixed number of tiny segments.
+    // Navigation progress remains monotonic; passed segments are never revisited.
     final start = lastSegment;
-    final end = math.min(_routePoints.length - 2, lastSegment + 3).toInt();
+    final end = _routeSearchEndIndex(lastSegment);
     final latScale = 111320.0;
     final lonScale = 111320.0 * math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
     var bestScore = double.infinity, bestDistance = double.infinity;
@@ -490,8 +508,11 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       final t = lengthSquared < 0.01 ? 0.0 : (-(ax * dx + ay * dy) / lengthSquared).clamp(0.0, 1.0);
       final px = ax + t * dx, py = ay + t * dy;
       final distance = math.sqrt(px * px + py * py);
-      final penalty = math.max(0, lastSegment - i) * 1.5 + math.max(0, i - lastSegment - 24) * 0.08;
-      final score = distance + penalty;
+      final forwardMeters = Geolocator.distanceBetween(
+        _routePoints[lastSegment].latitude, _routePoints[lastSegment].longitude,
+        a.latitude, a.longitude,
+      );
+      final score = distance + forwardMeters * 0.08;
       if (score < bestScore) {
         bestScore = score; bestDistance = distance; bestSegment = i; bestBearing = segmentBearing;
         bestPoint = LatLng(position.latitude + py / latScale, position.longitude + px / lonScale);
@@ -524,7 +545,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   int _lastRemainingRouteDrawMs = 0;
   static const int _birdCorrectionDurationMs = 350;
   static const int _birdBearingDurationMs = 180;
-  static const int _birdDeadReckoningDurationMs = 7000;
+  static const int _birdPredictionMaxAgeMs = 1500;
+  static const int _birdDeadReckoningDurationMs = 5000;
+  int _birdGpsFixIntervalMs = 1000;
 
   int _birdNowMs() => _birdClock.elapsedMilliseconds;
 
@@ -547,10 +570,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   LatLng? _birdPositionAt(int nowMs) {
     final anchor = _birdGpsAnchor;
     if (anchor == null) return _lastMarkerPoint;
-    final age = (nowMs - _birdGpsAnchorElapsedMs).clamp(0, _birdDeadReckoningDurationMs).toInt();
-    final seconds = age / 1000.0, duration = _birdDeadReckoningDurationMs / 1000.0;
-    final travelledSeconds = seconds - seconds * seconds / (2 * duration);
-    final distance = _birdSpeedMetersPerSecond * travelledSeconds;
+    final predictionHorizon = math.min(_birdGpsFixIntervalMs + 400, _birdPredictionMaxAgeMs);
+    final age = (nowMs - _birdGpsAnchorElapsedMs).clamp(0, predictionHorizon).toInt();
+    final distance = _birdSpeedMetersPerSecond * age / 1000.0;
     final predicted = distance > 0.01 ? _birdDestinationPoint(anchor, _birdHeading, distance) : anchor;
     final correction = 1.0 - ((nowMs - _birdCorrectionStartedAtMs) / _birdCorrectionDurationMs).clamp(0.0, 1.0);
     return LatLng(predicted.latitude + _birdCorrectionLatitude * correction,
@@ -564,7 +586,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     // distant segment merely because a noisy GPS fix is closer to it.
     // Do not let GPS noise pull the bird backwards or onto a distant route loop.
     final first = lastSegment;
-    final last = math.min(_routePoints.length - 2, lastSegment + 3).toInt();
+    final last = _routeSearchEndIndex(lastSegment);
     final latScale = 111320.0;
     final lonScale = 111320.0 * math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
     var bestDistance = double.infinity, bestScore = double.infinity;
@@ -581,7 +603,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       final score = distance + penalty;
       if (score < bestScore) { bestScore = score; bestDistance = distance; bestIndex = i; bestT = t; bestBearing = bearing; }
     }
-    if (!bestDistance.isFinite || bestDistance > 40.0) return position;
+    if (!bestDistance.isFinite || bestDistance > 40.0) {
+      // Never fall back to raw/predicted GPS: hold the last road-locked point.
+      return _lastMarkerPoint ?? _routePoints[lastSegment];
+    }
     _birdRouteSegmentIndex = bestIndex; _routeProgressIndex = bestIndex; _navigationBearing = bestBearing;
     final a = _routePoints[bestIndex], b = _routePoints[bestIndex + 1];
     return LatLng(a.latitude + (b.latitude - a.latitude) * bestT,
@@ -606,6 +631,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final timestampAge = DateTime.now().difference(position.timestamp).inMilliseconds.clamp(0, 1500).toInt();
     final fixElapsed = now - timestampAge;
     if (_birdLastFixElapsedMs > 0 && fixElapsed <= _birdLastFixElapsedMs) return;
+    if (_birdLastFixElapsedMs > 0) {
+      _birdGpsFixIntervalMs = (fixElapsed - _birdLastFixElapsedMs)
+          .clamp(250, 2500).toInt();
+    }
     final current = _birdPositionAt(now) ?? _lastMarkerPoint ?? target;
     final moving = position.speed.isFinite && position.speed >= 1.0;
     // Reject impossible projected jumps. High-accuracy GPS can still jump
@@ -621,7 +650,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     }
     final matched = _lastRouteMatchDistanceMeters <= 30.0;
     final nextBearing = matched ? _navigationBearing :
-        (moving && position.heading.isFinite ? position.heading : _birdBearingTo);
+        (moving && position.speed >= 1.389 && position.heading.isFinite
+            ? position.heading : _birdBearingTo);
     _birdBearingFrom = _birdBearingAt(now); _birdBearingTo = nextBearing; _birdBearingStartedAtMs = now;
     _birdHeading = nextBearing;
     final baseAtNow = moving ? _birdDestinationPoint(target, nextBearing, position.speed * timestampAge / 1000.0) : target;
