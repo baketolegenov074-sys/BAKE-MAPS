@@ -2147,20 +2147,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           ]
         : _routePoints;
     if (routeCoordinates.length < 2) return;
-    final features = <Map<String, dynamic>>[
-      {
-        'type': 'Feature',
-        'properties': {'kind': 'route'},
-        'geometry': {
-          'type': 'LineString',
-          'coordinates': routeCoordinates.map((point) => [
-            point.longitude,
-            point.latitude,
-          ]).toList(),
-        },
-      },
-    ];
-
     // Continue the active green route from the snapped road point to B.
     // Keep the router's exact access geometry; only its visual segmentation changes.
     final roadPoint = _destinationRoadPoint;
@@ -2179,6 +2165,20 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         routeCoordinates.add(destination);
       }
     }
+
+    final features = <Map<String, dynamic>>[
+      {
+        'type': 'Feature',
+        'properties': {'kind': 'route'},
+        'geometry': {
+          'type': 'LineString',
+          'coordinates': routeCoordinates.map((point) => [
+            point.longitude,
+            point.latitude,
+          ]).toList(),
+        },
+      },
+    ];
 
     if (requestId != null && (requestId != _routeRequestId || _selectedPoint == null)) return;
     await controller.setGeoJsonSource(sourceId, {
