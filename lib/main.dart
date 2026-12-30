@@ -493,6 +493,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final latScale = 111320.0;
     final lonScale = 111320.0 * math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
     var bestScore = double.infinity, bestDistance = double.infinity;
+    var forwardMeters = 0.0;
     LatLng? bestPoint;
     var bestSegment = lastSegment, bestBearing = _navigationBearing;
     for (var i = start; i <= end; i++) {
@@ -508,15 +509,14 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       final t = lengthSquared < 0.01 ? 0.0 : (-(ax * dx + ay * dy) / lengthSquared).clamp(0.0, 1.0);
       final px = ax + t * dx, py = ay + t * dy;
       final distance = math.sqrt(px * px + py * py);
-      final forwardMeters = Geolocator.distanceBetween(
-        _routePoints[lastSegment].latitude, _routePoints[lastSegment].longitude,
-        a.latitude, a.longitude,
-      );
       final score = distance + forwardMeters * 0.08;
       if (score < bestScore) {
         bestScore = score; bestDistance = distance; bestSegment = i; bestBearing = segmentBearing;
         bestPoint = LatLng(position.latitude + py / latScale, position.longitude + px / lonScale);
       }
+      forwardMeters += Geolocator.distanceBetween(
+        a.latitude, a.longitude, b.latitude, b.longitude,
+      );
     }
     _lastRouteMatchDistanceMeters = bestDistance;
     if (bestPoint == null || bestDistance > 40.0) return raw;
@@ -590,6 +590,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final latScale = 111320.0;
     final lonScale = 111320.0 * math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
     var bestDistance = double.infinity, bestScore = double.infinity;
+    var forwardMeters = 0.0;
     var bestIndex = lastSegment, bestT = 0.0, bestBearing = _birdHeading;
     for (var i = first; i <= last; i++) {
       final a = _routePoints[i], b = _routePoints[i + 1], bearing = _bearingBetween(a, b);
@@ -599,9 +600,11 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       final dx = bx - ax, dy = by - ay, lengthSquared = dx * dx + dy * dy;
       final t = lengthSquared < 0.01 ? 0.0 : (-(ax * dx + ay * dy) / lengthSquared).clamp(0.0, 1.0);
       final px = ax + t * dx, py = ay + t * dy, distance = math.sqrt(px * px + py * py);
-      final penalty = math.max(0, lastSegment - i) * 1.5 + math.max(0, i - lastSegment - 24) * 0.08;
-      final score = distance + penalty;
+      final score = distance + forwardMeters * 0.08;
       if (score < bestScore) { bestScore = score; bestDistance = distance; bestIndex = i; bestT = t; bestBearing = bearing; }
+      forwardMeters += Geolocator.distanceBetween(
+        a.latitude, a.longitude, b.latitude, b.longitude,
+      );
     }
     if (!bestDistance.isFinite || bestDistance > 40.0) {
       // Never fall back to raw/predicted GPS: hold the last road-locked point.
