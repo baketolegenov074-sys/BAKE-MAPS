@@ -387,23 +387,33 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   Future<void> _updateUserPosition(Position position) async {
     if (!mounted) return;
+    if (_isNavigating && (!position.accuracy.isFinite || position.accuracy > 25)) return;
+    if (_isNavigating && position.speed.isFinite && position.speed < 1.0) {
+      final lastAccepted = _birdLastAcceptedGpsPoint;
+      if (lastAccepted != null) {
+        final drift = Geolocator.distanceBetween(lastAccepted.latitude, lastAccepted.longitude,
+            position.latitude, position.longitude);
+        if (drift < 3.0) {
+          setState(() => _currentPosition = position);
+          if (!_birdStationaryLocked) _freezeBirdAtCurrentPosition();
+          _birdStationaryLocked = true;
+          return;
+        }
+      }
+    }
     setState(() => _currentPosition = position);
     if (!_hasCenteredOnLocation && _mapLoaded) {
       _hasCenteredOnLocation = true;
-      await _mapController?.animateCamera(
-        CameraUpdate.newCameraPosition(
-          CameraPosition(target: LatLng(position.latitude, position.longitude), zoom: 15),
-        ),
-      );
+      await _mapController?.animateCamera(CameraUpdate.newCameraPosition(
+        CameraPosition(target: LatLng(position.latitude, position.longitude), zoom: 15),
+      ));
     }
     if (_isNavigating) {
-      // Match GPS to the active route before drawing the bird.
       await _updateNavigationProgress(position);
+      _acceptBirdGpsFix(position, LatLng(position.latitude, position.longitude));
+      return;
     }
     await _drawUserLocation();
-    if (_isNavigating) {
-      await _drawRouteLine(remainingOnly: true);
-    }
     await _followUserCamera(position);
   }
 
@@ -445,202 +455,155 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     return (math.atan2(y, x) * 180 / math.pi + 360) % 360;
   }
 
-  LatLng _snapPositionToActiveRoute(Position position) {
-    if (!_isNavigating || _routePoints.length < 2) {
-      return LatLng(position.latitude, position.longitude);
-    }
+  double _lastRouteMatchDistanceMeters = double.infinity;
 
-    // Search near the last matched segment first. This prevents jumping to a
-    // nearby parallel road or another part of a loop when GPS drifts.
+  LatLng _snapPositionToActiveRoute(Position position) {
+    final raw = LatLng(position.latitude, position.longitude);
+    if (!_isNavigating || _routePoints.length < 2) {
+      _lastRouteMatchDistanceMeters = double.infinity;
+      return raw;
+    }
     final lastSegment = _routeProgressIndex.clamp(0, _routePoints.length - 2).toInt();
     final start = math.max(0, lastSegment - 8).toInt();
     final end = math.min(_routePoints.length - 2, lastSegment + 45).toInt();
     final latScale = 111320.0;
-    final lonScale = 111320.0 *
-        math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
-    var bestDistanceSquared = double.infinity;
+    final lonScale = 111320.0 * math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
+    var bestScore = double.infinity, bestDistance = double.infinity;
     LatLng? bestPoint;
-    var bestSegment = lastSegment;
-    var bestBearing = _navigationBearing;
-
+    var bestSegment = lastSegment, bestBearing = _navigationBearing;
+    final hasCourse = position.speed.isFinite && position.speed >= 1.0 &&
+        position.heading.isFinite && position.heading >= 0 && position.heading <= 360;
     for (var i = start; i <= end; i++) {
-      final a = _routePoints[i];
-      final b = _routePoints[i + 1];
+      final a = _routePoints[i], b = _routePoints[i + 1];
+      final segmentBearing = _bearingBetween(a, b);
+      if (hasCourse && _angleDifference(position.heading, segmentBearing).abs() >= 50) continue;
       final ax = (a.longitude - position.longitude) * lonScale;
       final ay = (a.latitude - position.latitude) * latScale;
       final bx = (b.longitude - position.longitude) * lonScale;
       final by = (b.latitude - position.latitude) * latScale;
-      final dx = bx - ax;
-      final dy = by - ay;
-      final lengthSquared = dx * dx + dy * dy;
-      final t = lengthSquared < 0.01
-          ? 0.0
-          : (-(ax * dx + ay * dy) / lengthSquared).clamp(0.0, 1.0);
-      final px = ax + t * dx;
-      final py = ay + t * dy;
-      final distanceSquared = px * px + py * py;
-
-      // Compare actual distance, with a small continuity preference.
-      // The penalty is in metres (not mixed into squared metres).
-      final continuityPenalty = math.max(0, lastSegment - i) * 1.5 +
-          math.max(0, i - lastSegment - 24) * 0.08;
-      final score = math.sqrt(distanceSquared) + continuityPenalty;
-      if (score < bestDistanceSquared) {
-        bestDistanceSquared = score;
-        bestSegment = i;
-        bestPoint = LatLng(
-          position.latitude + py / latScale,
-          position.longitude + px / lonScale,
-        );
-        bestBearing = _bearingBetween(a, b);
+      final dx = bx - ax, dy = by - ay, lengthSquared = dx * dx + dy * dy;
+      final t = lengthSquared < 0.01 ? 0.0 : (-(ax * dx + ay * dy) / lengthSquared).clamp(0.0, 1.0);
+      final px = ax + t * dx, py = ay + t * dy;
+      final distance = math.sqrt(px * px + py * py);
+      final penalty = math.max(0, lastSegment - i) * 1.5 + math.max(0, i - lastSegment - 24) * 0.08;
+      final score = distance + penalty;
+      if (score < bestScore) {
+        bestScore = score; bestDistance = distance; bestSegment = i; bestBearing = segmentBearing;
+        bestPoint = LatLng(position.latitude + py / latScale, position.longitude + px / lonScale);
       }
     }
-
-    if (bestPoint == null) {
-      return LatLng(position.latitude, position.longitude);
-    }
+    _lastRouteMatchDistanceMeters = bestDistance;
+    if (bestPoint == null || bestDistance > 30.0) return raw;
     _routeProgressIndex = bestSegment;
+    _birdRouteSegmentIndex = bestSegment;
     _navigationBearing = bestBearing;
     return bestPoint;
   }
 
+  double _angleDifference(double from, double to) => ((to - from + 540) % 360) - 180;
+
   int? _birdFrameCallbackId;
-  bool _birdFrameInFlight = false;
+  bool _isUpdatingFrame = false;
   final Stopwatch _birdClock = Stopwatch()..start();
   LatLng? _birdGpsAnchor;
+  LatLng? _birdLastAcceptedGpsPoint;
+  bool _birdStationaryLocked = false;
   int _birdGpsAnchorElapsedMs = 0;
-  int _birdGpsFixIntervalMs = 1000;
   double _birdSpeedMetersPerSecond = 0;
   double _birdHeading = 0;
-  double _birdCorrectionLatitude = 0;
-  double _birdCorrectionLongitude = 0;
-  int _birdCorrectionStartedAtMs = 0;
-  int _birdLastFixElapsedMs = 0;
+  double _birdBearingFrom = 0, _birdBearingTo = 0;
+  int _birdBearingStartedAtMs = 0;
+  double _birdCorrectionLatitude = 0, _birdCorrectionLongitude = 0;
+  int _birdCorrectionStartedAtMs = 0, _birdLastFixElapsedMs = 0;
   int _birdRouteSegmentIndex = 0;
   static const int _birdCorrectionDurationMs = 350;
+  static const int _birdBearingDurationMs = 180;
+  static const int _birdDeadReckoningDurationMs = 7000;
 
   int _birdNowMs() => _birdClock.elapsedMilliseconds;
 
   LatLng _birdDestinationPoint(LatLng origin, double bearingDegrees, double distanceMeters) {
     const earthRadius = 6371000.0;
-    final angular = distanceMeters / earthRadius;
-    final bearing = bearingDegrees * math.pi / 180;
-    final lat1 = origin.latitude * math.pi / 180;
-    final lon1 = origin.longitude * math.pi / 180;
-    final lat2 = math.asin(
-      math.sin(lat1) * math.cos(angular) +
-      math.cos(lat1) * math.sin(angular) * math.cos(bearing),
-    );
-    final lon2 = lon1 + math.atan2(
-      math.sin(bearing) * math.sin(angular) * math.cos(lat1),
-      math.cos(angular) - math.sin(lat1) * math.sin(lat2),
-    );
-    final longitude = ((lon2 * 180 / math.pi + 540) % 360) - 180;
-    return LatLng(lat2 * 180 / math.pi, longitude);
+    final angular = distanceMeters / earthRadius, bearing = bearingDegrees * math.pi / 180;
+    final lat1 = origin.latitude * math.pi / 180, lon1 = origin.longitude * math.pi / 180;
+    final lat2 = math.asin(math.sin(lat1) * math.cos(angular) +
+        math.cos(lat1) * math.sin(angular) * math.cos(bearing));
+    final lon2 = lon1 + math.atan2(math.sin(bearing) * math.sin(angular) * math.cos(lat1),
+        math.cos(angular) - math.sin(lat1) * math.sin(lat2));
+    return LatLng(lat2 * 180 / math.pi, ((lon2 * 180 / math.pi + 540) % 360) - 180);
+  }
+
+  double _birdBearingAt(int nowMs) {
+    final t = ((nowMs - _birdBearingStartedAtMs) / _birdBearingDurationMs).clamp(0.0, 1.0);
+    return (_birdBearingFrom + _angleDifference(_birdBearingFrom, _birdBearingTo) * t + 360) % 360;
   }
 
   LatLng? _birdPositionAt(int nowMs) {
     final anchor = _birdGpsAnchor;
     if (anchor == null) return _lastMarkerPoint;
-    final horizon = (_birdGpsFixIntervalMs + 400).clamp(0, 1500).toInt();
-    final age = (nowMs - _birdGpsAnchorElapsedMs).clamp(0, horizon).toInt();
-    final predicted = _birdSpeedMetersPerSecond >= 0.833
-        ? _birdDestinationPoint(anchor, _birdHeading,
-            _birdSpeedMetersPerSecond * age / 1000.0)
-        : anchor;
-    final correction = (1.0 -
-        ((nowMs - _birdCorrectionStartedAtMs) / _birdCorrectionDurationMs)
-            .clamp(0.0, 1.0));
-    return LatLng(
-      predicted.latitude + _birdCorrectionLatitude * correction,
-      predicted.longitude + _birdCorrectionLongitude * correction,
-    );
+    final age = (nowMs - _birdGpsAnchorElapsedMs).clamp(0, _birdDeadReckoningDurationMs).toInt();
+    final seconds = age / 1000.0, duration = _birdDeadReckoningDurationMs / 1000.0;
+    final travelledSeconds = seconds - seconds * seconds / (2 * duration);
+    final distance = _birdSpeedMetersPerSecond * travelledSeconds;
+    final predicted = distance > 0.01 ? _birdDestinationPoint(anchor, _birdHeading, distance) : anchor;
+    final correction = 1.0 - ((nowMs - _birdCorrectionStartedAtMs) / _birdCorrectionDurationMs).clamp(0.0, 1.0);
+    return LatLng(predicted.latitude + _birdCorrectionLatitude * correction,
+        predicted.longitude + _birdCorrectionLongitude * correction);
   }
 
   LatLng _snapBirdToRemainingRoute(LatLng position) {
     if (_routePoints.length < 2) return position;
-
-    // Keep the bird on the same local stretch of the active route. Searching
-    // the entire remaining route lets GPS noise jump it to a later parallel
-    // road or the far side of a loop.
-    final lastSegment = _birdRouteSegmentIndex
-        .clamp(0, _routePoints.length - 2).toInt();
-    final first = math.max(0, lastSegment - 8).toInt();
-    final last = math.min(_routePoints.length - 2, lastSegment + 45).toInt();
+    final lastSegment = _birdRouteSegmentIndex.clamp(0, _routePoints.length - 2).toInt();
+    final first = math.max(0, lastSegment - 8).toInt(), last = math.min(_routePoints.length - 2, lastSegment + 45).toInt();
     final latScale = 111320.0;
-    final lonScale = 111320.0 *
-        math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
-    var bestScore = double.infinity;
-    var bestIndex = lastSegment;
-    var bestT = 0.0;
-
+    final lonScale = 111320.0 * math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
+    var bestDistance = double.infinity, bestScore = double.infinity;
+    var bestIndex = lastSegment, bestT = 0.0, bestBearing = _birdHeading;
     for (var i = first; i <= last; i++) {
-      final a = _routePoints[i];
-      final b = _routePoints[i + 1];
-      final ax = (a.longitude - position.longitude) * lonScale;
-      final ay = (a.latitude - position.latitude) * latScale;
-      final bx = (b.longitude - position.longitude) * lonScale;
-      final by = (b.latitude - position.latitude) * latScale;
-      final dx = bx - ax;
-      final dy = by - ay;
-      final lengthSquared = dx * dx + dy * dy;
-      final t = lengthSquared < 0.01
-          ? 0.0
-          : (-(ax * dx + ay * dy) / lengthSquared).clamp(0.0, 1.0);
-      final px = ax + t * dx;
-      final py = ay + t * dy;
-      final distance = math.sqrt(px * px + py * py);
-      final continuityPenalty = math.max(0, lastSegment - i) * 1.5 +
-          math.max(0, i - lastSegment - 24) * 0.08;
-      final score = distance + continuityPenalty;
-      if (score < bestScore) {
-        bestScore = score;
-        bestIndex = i;
-        bestT = t;
-      }
+      final a = _routePoints[i], b = _routePoints[i + 1], bearing = _bearingBetween(a, b);
+      if (_birdSpeedMetersPerSecond >= 1.0 && _angleDifference(_birdHeading, bearing).abs() >= 50) continue;
+      final ax = (a.longitude - position.longitude) * lonScale, ay = (a.latitude - position.latitude) * latScale;
+      final bx = (b.longitude - position.longitude) * lonScale, by = (b.latitude - position.latitude) * latScale;
+      final dx = bx - ax, dy = by - ay, lengthSquared = dx * dx + dy * dy;
+      final t = lengthSquared < 0.01 ? 0.0 : (-(ax * dx + ay * dy) / lengthSquared).clamp(0.0, 1.0);
+      final px = ax + t * dx, py = ay + t * dy, distance = math.sqrt(px * px + py * py);
+      final penalty = math.max(0, lastSegment - i) * 1.5 + math.max(0, i - lastSegment - 24) * 0.08;
+      final score = distance + penalty;
+      if (score < bestScore) { bestScore = score; bestDistance = distance; bestIndex = i; bestT = t; bestBearing = bearing; }
     }
+    if (!bestDistance.isFinite || bestDistance > 30.0) return position;
+    _birdRouteSegmentIndex = bestIndex; _routeProgressIndex = bestIndex; _navigationBearing = bestBearing;
+    final a = _routePoints[bestIndex], b = _routePoints[bestIndex + 1];
+    return LatLng(a.latitude + (b.latitude - a.latitude) * bestT,
+        a.longitude + (b.longitude - a.longitude) * bestT);
+  }
 
-    _birdRouteSegmentIndex = bestIndex;
-    final a = _routePoints[bestIndex];
-    final b = _routePoints[bestIndex + 1];
-    return LatLng(
-      a.latitude + (b.latitude - a.latitude) * bestT,
-      a.longitude + (b.longitude - a.longitude) * bestT,
-    );
+  void _freezeBirdAtCurrentPosition() {
+    final now = _birdNowMs(), point = _birdPositionAt(_birdNowMs()) ?? _lastMarkerPoint ?? _birdGpsAnchor;
+    if (point == null) return;
+    _birdGpsAnchor = point; _birdGpsAnchorElapsedMs = now; _birdSpeedMetersPerSecond = 0;
+    _birdCorrectionLatitude = 0; _birdCorrectionLongitude = 0; _birdCorrectionStartedAtMs = now;
   }
 
   void _acceptBirdGpsFix(Position position, LatLng target) {
     final now = _birdNowMs();
-    final timestampAge = DateTime.now().difference(position.timestamp).inMilliseconds
-        .clamp(0, 1500).toInt();
+    _birdStationaryLocked = false;
+    final timestampAge = DateTime.now().difference(position.timestamp).inMilliseconds.clamp(0, 1500).toInt();
     final fixElapsed = now - timestampAge;
     if (_birdLastFixElapsedMs > 0 && fixElapsed <= _birdLastFixElapsedMs) return;
-    if (_birdLastFixElapsedMs > 0) {
-      _birdGpsFixIntervalMs =
-          (fixElapsed - _birdLastFixElapsedMs).clamp(250, 2500).toInt();
-    }
-
     final current = _birdPositionAt(now) ?? _lastMarkerPoint ?? target;
-    final moving = position.speed.isFinite && position.speed >= 0.833;
-    final canRotate = moving && position.speed >= 1.389;
-    if (canRotate) {
-      final routeBearing = _navigationBearing;
-      final nextHeading = position.heading.isFinite ? position.heading : routeBearing;
-      final delta = ((nextHeading - _birdHeading + 540) % 360) - 180;
-      if (delta.abs() >= 5) _birdHeading = (_birdHeading + delta * 0.38 + 360) % 360;
-    }
-    final heading = canRotate ? _birdHeading : _navigationBearing;
-    final baseAtNow = moving
-        ? _birdDestinationPoint(target, heading, position.speed * timestampAge / 1000.0)
-        : current;
+    final moving = position.speed.isFinite && position.speed >= 1.0;
+    final matched = _lastRouteMatchDistanceMeters <= 30.0;
+    final nextBearing = matched ? _navigationBearing :
+        (moving && position.heading.isFinite ? position.heading : _birdBearingTo);
+    _birdBearingFrom = _birdBearingAt(now); _birdBearingTo = nextBearing; _birdBearingStartedAtMs = now;
+    _birdHeading = nextBearing;
+    final baseAtNow = moving ? _birdDestinationPoint(target, nextBearing, position.speed * timestampAge / 1000.0) : target;
     _birdCorrectionLatitude = current.latitude - baseAtNow.latitude;
     _birdCorrectionLongitude = current.longitude - baseAtNow.longitude;
-    _birdCorrectionStartedAtMs = now;
-    _birdGpsAnchor = moving ? target : current;
-    _birdGpsAnchorElapsedMs = fixElapsed;
+    _birdCorrectionStartedAtMs = now; _birdGpsAnchor = target; _birdGpsAnchorElapsedMs = fixElapsed;
     _birdSpeedMetersPerSecond = moving ? position.speed : 0;
-    if (moving) _birdHeading = heading;
-    _birdLastFixElapsedMs = fixElapsed;
+    _birdLastAcceptedGpsPoint = LatLng(position.latitude, position.longitude); _birdLastFixElapsedMs = fixElapsed;
     if (_isNavigating) _startBirdFrameLoop();
   }
 
@@ -650,7 +613,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _birdFrameCallbackId = SchedulerBinding.instance.scheduleFrameCallback((_) {
         _birdFrameCallbackId = null;
         if (!mounted || !_isNavigating) return;
-        if (!_birdFrameInFlight) unawaited(_renderBirdFrame());
+        if (!_isUpdatingFrame) unawaited(_renderBirdFrame());
         scheduleNext();
       });
       SchedulerBinding.instance.ensureVisualUpdate();
@@ -659,44 +622,53 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   }
 
   Future<void> _renderBirdFrame() async {
-    if (_birdFrameInFlight || !mounted || !_isNavigating) return;
+    if (_isUpdatingFrame || !mounted || !_isNavigating) return;
     final controller = _mapController;
     if (controller == null || !_mapLoaded) return;
-    final now = _birdNowMs();
-    if (now - _birdLastFixElapsedMs > 5000) {
-      _stopBirdFrameLoop();
-      return;
-    }
-    final raw = _birdPositionAt(now);
+    final now = _birdNowMs(), raw = _birdPositionAt(_birdNowMs());
     if (raw == null) return;
-    final previousSegment = _birdRouteSegmentIndex;
-    final point = _snapBirdToRemainingRoute(raw);
-    final routeSegmentChanged = _birdRouteSegmentIndex != previousSegment;
-    _birdFrameInFlight = true;
+    _isUpdatingFrame = true;
     try {
-      final options = SymbolOptions(
-        geometry: point,
-        iconImage: 'bake_navigation_arrow',
-        iconSize: 1.90,
-        iconRotate: 0,
-        iconAnchor: 'center',
-      );
-      if (_navigationSymbol == null) {
-        _navigationSymbol = await controller.addSymbol(options);
-      } else {
-        await controller.updateSymbol(_navigationSymbol, options);
-      }
+      final previousSegment = _birdRouteSegmentIndex, point = _snapBirdToRemainingRoute(raw);
+      final routeSegmentChanged = _birdRouteSegmentIndex != previousSegment;
+      final bearing = _birdBearingAt(now);
+      final age = math.max(0, now - _birdGpsAnchorElapsedMs);
+      final deceleration = (1.0 - age / _birdDeadReckoningDurationMs).clamp(0.0, 1.0);
+      final speedKmh = _birdSpeedMetersPerSecond * deceleration * 3.6;
+      final speedFactor = (speedKmh / 80.0).clamp(0.0, 1.0);
+      final zoom = 17.8 - 1.25 * speedFactor, tilt = 20.0 + 30.0 * speedFactor;
+      final screenHeight = MediaQuery.sizeOf(context).height;
+      final metersPerPixel = 156543.03392 * math.cos(point.latitude * math.pi / 180).abs() / math.pow(2, zoom);
+      final lookAheadMeters = metersPerPixel * screenHeight * 0.20;
+      final cameraTarget = _birdDestinationPoint(point, bearing, lookAheadMeters);
+      final options = SymbolOptions(geometry: point, iconImage: 'bake_navigation_arrow',
+          iconSize: 1.90, iconRotate: 0, iconAnchor: 'center');
+      if (_navigationSymbol == null) { _navigationSymbol = await controller.addSymbol(options); }
+      else { await controller.updateSymbol(_navigationSymbol, options); }
       _lastMarkerPoint = point;
-      // Route geometry changes only when the bird crosses into another
-      // route segment, not on every animation frame.
-      if (routeSegmentChanged) {
-        await _drawRouteLine(remainingOnly: true);
+      if (!_cameraFollowPaused) {
+        _cameraFollowInProgress = true;
+        try {
+          await controller.moveCamera(CameraUpdate.newCameraPosition(CameraPosition(
+            target: cameraTarget, zoom: zoom, bearing: bearing, tilt: tilt,
+          )));
+        } finally { _cameraFollowInProgress = false; }
       }
-    } catch (_) {
-      // Keep the last confirmed marker position on transient MapLibre errors.
-    } finally {
-      _birdFrameInFlight = false;
-    }
+      if (routeSegmentChanged) unawaited(_drawRouteLine(remainingOnly: true));
+      if (now - _birdGpsAnchorElapsedMs >= _birdDeadReckoningDurationMs &&
+          now - _birdLastFixElapsedMs >= _birdDeadReckoningDurationMs) {
+        _birdSpeedMetersPerSecond = 0; _stopBirdFrameLoop();
+      }
+    } catch (error) {
+      debugPrint('BAKE MAPS navigation frame failed: $error');
+      _navigationSymbol = null;
+      try {
+        _navigationSymbol = await controller.addSymbol(SymbolOptions(
+          geometry: _lastMarkerPoint ?? raw, iconImage: 'bake_navigation_arrow',
+          iconSize: 1.90, iconRotate: 0, iconAnchor: 'center',
+        ));
+      } catch (recreateError) { debugPrint('BAKE MAPS navigation symbol restore failed: $recreateError'); }
+    } finally { _isUpdatingFrame = false; }
   }
 
   void _stopBirdFrameLoop() {
@@ -775,7 +747,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _lastMarkerPoint = point;
       _birdGpsAnchor = point;
       _birdGpsAnchorElapsedMs = _birdNowMs();
-      _birdGpsFixIntervalMs = 1000;
+
       _birdSpeedMetersPerSecond = 0;
       _birdLastFixElapsedMs = _birdNowMs();
       _birdRouteSegmentIndex = 0;
@@ -1797,14 +1769,17 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _showMessage('Для начала поездки включите GPS.');
       return;
     }
+    _birdLastAcceptedGpsPoint = null;
+    _birdStationaryLocked = false;
     setState(() {
       _isNavigating = true;
       _navigationStepIndex = _navigationSteps.length > 1 ? 1 : 0;
     });
     try { await _routerChannel.invokeMethod('setNavigationScreenOn', true); } catch (_) {}
     await _updateNavigationProgress(_currentPosition!);
+    _acceptBirdGpsFix(_currentPosition!, LatLng(_currentPosition!.latitude, _currentPosition!.longitude));
     await _drawUserLocation();
-    await _followUserCamera(_currentPosition!);
+    _startBirdFrameLoop();
   }
 
   Future<void> _finishNavigation() async {
@@ -1816,6 +1791,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _navigationStepIndex = 0;
     });
     _stopBirdFrameLoop();
+    _birdSpeedMetersPerSecond = 0;
+    _birdGpsAnchor = _lastMarkerPoint;
     try { await _routerChannel.invokeMethod('setNavigationScreenOn', false); } catch (_) {}
   }
 
@@ -1824,15 +1801,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     // The route projection is the magnetic lock point. Measure GPS offset
     // from it for off-route detection; do not let raw GPS move progress
     // backwards onto a parallel street.
-    final snapped = _snapPositionToActiveRoute(position);
-    _birdRouteSegmentIndex = math.max(
-      _birdRouteSegmentIndex,
-      _routeProgressIndex,
-    ).clamp(0, _routePoints.length - 2).toInt();
-    final nearestDistance = Geolocator.distanceBetween(
-      position.latitude, position.longitude,
-      snapped.latitude, snapped.longitude,
-    );
+    _snapPositionToActiveRoute(position);
+    _birdRouteSegmentIndex = _routeProgressIndex.clamp(0, _routePoints.length - 2).toInt();
+    final nearestDistance = _lastRouteMatchDistanceMeters;
     while (_navigationStepIndex < _navigationSteps.length - 1) {
       final location = _navigationSteps[_navigationStepIndex]['location'] as List<dynamic>;
       final distance = Geolocator.distanceBetween(position.latitude, position.longitude,
@@ -1859,25 +1830,16 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   }
 
   Future<void> _followUserCamera(Position position) async {
+    if (_isNavigating) return;
     final controller = _mapController;
     if (controller == null || !_mapLoaded || _cameraFollowPaused) return;
-    // Keep the camera target identical to the bird's snapped map coordinate.
-    // The map moves beneath the fixed screen-center position marker.
     final target = _lastMarkerPoint ?? LatLng(position.latitude, position.longitude);
     _cameraFollowInProgress = true;
     try {
-      await controller.animateCamera(
-        CameraUpdate.newCameraPosition(CameraPosition(
-          target: target,
-          zoom: _isNavigating ? 17.5 : _currentZoom,
-          bearing: _isNavigating ? _navigationBearing : 0,
-          tilt: _isNavigating ? 48 : 0,
-        )),
-        duration: const Duration(milliseconds: 300),
-      );
-    } finally {
-      _cameraFollowInProgress = false;
-    }
+      await controller.animateCamera(CameraUpdate.newCameraPosition(CameraPosition(
+        target: target, zoom: _currentZoom, bearing: 0, tilt: 0,
+      )), duration: const Duration(milliseconds: 300));
+    } finally { _cameraFollowInProgress = false; }
   }
 
   Future<void> _closeSelectedPoint() async {
@@ -1936,25 +1898,34 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     _mapController = controller;
   }
 
+  Future<void> _restoreNavigationSymbol() async {
+    final controller = _mapController;
+    if (controller == null || !_mapLoaded || !_isNavigating) return;
+    final point = _birdPositionAt(_birdNowMs()) ?? _lastMarkerPoint;
+    if (point == null) return;
+    try {
+      _navigationSymbol = await controller.addSymbol(SymbolOptions(
+        geometry: point, iconImage: 'bake_navigation_arrow', iconSize: 1.90,
+        iconRotate: 0, iconAnchor: 'center',
+      ));
+      _lastMarkerPoint = point; _startBirdFrameLoop();
+    } catch (error) { debugPrint('BAKE MAPS navigation symbol restore failed: $error'); _navigationSymbol = null; }
+  }
+
   Future<void> _onStyleLoaded() async {
     _navigationSymbol = null;
     await _registerMapObjectImages();
     if (mounted) {
       setState(() => _mapLoaded = true);
       final position = _currentPosition;
-      if (position != null && !_hasCenteredOnLocation) {
+      if (position != null && !_hasCenteredOnLocation && !_isNavigating) {
         _hasCenteredOnLocation = true;
-        await _mapController?.animateCamera(
-          CameraUpdate.newCameraPosition(
-            CameraPosition(
-              target: LatLng(position.latitude, position.longitude),
-              zoom: 15,
-            ),
-          ),
-        );
+        await _mapController?.animateCamera(CameraUpdate.newCameraPosition(
+          CameraPosition(target: LatLng(position.latitude, position.longitude), zoom: 15),
+        ));
       }
       if (_routePoints.length > 1) await _drawRouteLine();
-      await _drawUserLocation();
+      if (_isNavigating) { await _restoreNavigationSymbol(); } else { await _drawUserLocation(); }
       unawaited(_initializeOfflineGeocoderStatus());
     }
   }
