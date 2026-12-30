@@ -253,6 +253,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   bool _isSearchingAddress = false;
   Position? _currentPosition;
   StreamSubscription<Position>? _positionSubscription;
+  Position? _pendingGpsPosition;
+  bool _gpsUpdateInProgress = false;
   bool _hasCenteredOnLocation = false;
   double _currentZoom = 15.0;
   Timer? _cameraFollowHoldTimer;
@@ -400,11 +402,39 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
             );
       _positionSubscription = Geolocator.getPositionStream(
         locationSettings: streamSettings,
-      ).listen(_updateUserPosition);
+      ).listen(_enqueueUserPosition);
     } catch (error) {
       if (mounted) _showMessage('Не удалось определить GPS: $error');
     } finally {
       _isGettingLocation = false;
+    }
+  }
+
+  void _enqueueUserPosition(Position position) {
+    _pendingGpsPosition = position;
+    if (_gpsUpdateInProgress) return;
+    _gpsUpdateInProgress = true;
+    unawaited(_drainGpsUpdates());
+  }
+
+  Future<void> _drainGpsUpdates() async {
+    try {
+      while (mounted && _pendingGpsPosition != null) {
+        final position = _pendingGpsPosition!;
+        _pendingGpsPosition = null;
+        try {
+          await _updateUserPosition(position);
+        } catch (error) {
+          debugPrint('BAKE MAPS GPS update failed: $error');
+        }
+      }
+    } finally {
+      _gpsUpdateInProgress = false;
+      if (mounted && _pendingGpsPosition != null) {
+        final pending = _pendingGpsPosition!;
+        _pendingGpsPosition = null;
+        _enqueueUserPosition(pending);
+      }
     }
   }
 
@@ -564,6 +594,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   int _birdLastFixElapsedMs = 0;
   int _birdRouteSegmentIndex = 0;
   int _lastRemainingRouteDrawMs = 0;
+  bool _remainingRouteDrawInProgress = false;
 
   int _birdNowMs() => _birdClock.elapsedMilliseconds;
 
@@ -644,7 +675,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (_birdLastFixElapsedMs > 0 && fixElapsed > _birdLastFixElapsedMs) {
       _birdGpsFixIntervalMs = (fixElapsed - _birdLastFixElapsedMs).clamp(250, 2500).toInt();
     }
-    final canRotate = moving && position.speed >= 1.389;
+    final canRotate = moving && speedForMotion >= 1.389;
     final nextBearing = _lastRouteMatchDistanceMeters <= 40.0
         ? _navigationBearing
         : (canRotate && position.heading.isFinite ? position.heading : _birdBearingTo);
@@ -780,9 +811,13 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       });
       _birdLastSourceUpdateMs = now;
       _lastMarkerPoint = point;
-      if (now - _lastRemainingRouteDrawMs >= 500) {
+      if (now - _lastRemainingRouteDrawMs >= 1000 &&
+          !_remainingRouteDrawInProgress) {
         _lastRemainingRouteDrawMs = now;
-        unawaited(_drawRouteLine(remainingOnly: true));
+        _remainingRouteDrawInProgress = true;
+        unawaited(_drawRouteLine(remainingOnly: true).whenComplete(() {
+          _remainingRouteDrawInProgress = false;
+        }));
       }
       if (!_cameraFollowPaused && now - _birdLastCameraUpdateMs >= 250) {
         _birdLastCameraUpdateMs = now;
