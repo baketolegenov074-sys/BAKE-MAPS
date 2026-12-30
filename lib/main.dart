@@ -3454,7 +3454,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
               ),
             ),
           Positioned(
-            top: 76,
+            top: 8,
             right: 10,
             child: SafeArea(
               child: Column(
@@ -3476,7 +3476,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
                     ),
                   ),
                   const SizedBox(height: 2),
-                  const Text('км/ч', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w700)),
+                  Text('км/ч', style: TextStyle(color: _isNight ? Colors.white : Colors.black, fontSize: 9, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 5),
                   Container(
                     width: 48,
