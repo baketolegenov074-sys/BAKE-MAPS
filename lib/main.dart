@@ -287,6 +287,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   int _navigationStepIndex = 0;
   int _routeProgressIndex = 0;
   String _navigationInstruction = '';
+  String _navigationRoadName = '';
   double _distanceToNextManeuver = 0;
   double _navigationBearing = 0;
   double _cameraBearing = 0;
@@ -1022,6 +1023,11 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       ..quadraticBezierTo(26, 20, 32, 3)
       ..close();
     canvas.drawPath(path, ui.Paint()
+      ..color = const ui.Color(0xFFFFFFFF)
+      ..style = ui.PaintingStyle.stroke
+      ..strokeWidth = 14
+      ..strokeJoin = ui.StrokeJoin.round);
+    canvas.drawPath(path, ui.Paint()
       ..color = const ui.Color(0xFF061B3A)
       ..style = ui.PaintingStyle.stroke
       ..strokeWidth = 8
@@ -1712,6 +1718,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _navigationSteps = [];
       _isNavigating = false;
       _navigationInstruction = '';
+      _navigationRoadName = '';
       _navigationStepIndex = 0;
       _routeProgressIndex = 0;
       _isBuildingRoute = false;
@@ -2122,6 +2129,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         _routeDistanceKm = (selectedRoute['distanceMeters'] as num).toDouble() / 1000;
         _routeDurationMinutes = (selectedRoute['durationSeconds'] as num).toDouble() / 60;
         _navigationInstruction = steps.length > 1 ? steps[1]['instruction'] as String : 'Продолжайте движение';
+        _navigationRoadName = steps.length > 1 ? (steps[1]['name'] as String? ?? '') : '';
         _distanceToNextManeuver = 0;
         if (reroute) _isNavigating = true;
       });
@@ -2249,8 +2257,13 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final location = currentStep['location'] as List<dynamic>;
     final distance = Geolocator.distanceBetween(position.latitude, position.longitude,
       (location[1] as num).toDouble(), (location[0] as num).toDouble());
+    var roadName = (currentStep['name'] as String? ?? '').trim();
+    if (roadName.isEmpty && _navigationStepIndex + 1 < _navigationSteps.length) {
+      roadName = (_navigationSteps[_navigationStepIndex + 1]['name'] as String? ?? '').trim();
+    }
     if (mounted) setState(() {
       _navigationInstruction = currentStep['instruction'] as String? ?? 'Продолжайте движение';
+      _navigationRoadName = roadName;
       _distanceToNextManeuver = distance;
     });
     if (nearestDistance > 65 && position.speed > 1.5) {
@@ -2324,6 +2337,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         _navigationSteps = [];
         _isNavigating = false;
         _navigationInstruction = '';
+        _navigationRoadName = '';
         _navigationStepIndex = 0;
         _routeProgressIndex = 0;
         _isResolvingPoint = false;
@@ -3013,6 +3027,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
                         style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800),
                       ),
                       if (_isNavigating) ...[
+                        if (_navigationRoadName.isNotEmpty)
+                          Text(_navigationRoadName,
+                            maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Color(0xFFF2C94C), fontSize: 13, fontWeight: FontWeight.w800)),
                         Text('Через ${_formatDistance(_distanceToNextManeuver)}',
                           style: const TextStyle(color: Color(0xFF35D879), fontSize: 14, fontWeight: FontWeight.w700)),
                         Text('Осталось: ${_formatDistance(_remainingRouteMeters())}',
