@@ -569,7 +569,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     return LatLng(lat2 * 180 / math.pi, ((lon2 * 180 / math.pi + 540) % 360) - 180);
   }
 
-  double _birdBearingAt(int nowMs) => _birdHeading;
 
   // Bake Taxi's native MapLibre interpolation: short prediction between fixes
   // and a 350 ms correction blend when a new GPS fix arrives.
