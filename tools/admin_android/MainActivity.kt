@@ -258,7 +258,8 @@ class MainActivity : FlutterActivity() {
                                 "latitude" to it.latitude,
                                 "longitude" to it.longitude,
                                 "bearing" to it.bearing,
-                                "distanceMeters" to it.distanceMeters
+                                "distanceMeters" to it.distanceMeters,
+                                "speedKmh" to it.speedKmh
                             )
                         })
                     } catch (_: Exception) {
