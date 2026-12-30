@@ -1876,6 +1876,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     }
     _birdLastAcceptedGpsPoint = null;
     _birdStationaryLocked = false;
+    _birdLastFixElapsedMs = 0;
+    _birdGpsFixIntervalMs = 1000;
     setState(() {
       _isNavigating = true;
       _navigationStepIndex = _navigationSteps.length > 1 ? 1 : 0;
