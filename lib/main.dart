@@ -379,6 +379,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   int _activeMapPointers = 0;
   bool _cameraFollowPaused = false;
   bool _cameraFollowInProgress = false;
+  LatLng? _lastIdleCameraTarget;
+  int _lastIdleCameraUpdateMs = 0;
   bool _isGettingLocation = false;
   LatLng? _selectedPoint;
   String _selectedAddress = '';
@@ -2497,8 +2499,27 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   Future<void> _followUserCamera(Position position) async {
     if (_isNavigating) return;
     final controller = _mapController;
-    if (controller == null || !_mapLoaded || _cameraFollowPaused) return;
+    if (controller == null || !_mapLoaded || _cameraFollowPaused ||
+        _cameraFollowInProgress) return;
     final target = _lastMarkerPoint ?? LatLng(position.latitude, position.longitude);
+    final now = _birdNowMs();
+    final previousTarget = _lastIdleCameraTarget;
+    if (previousTarget == null) {
+      _lastIdleCameraTarget = target;
+      _lastIdleCameraUpdateMs = now;
+      return;
+    }
+    final movedMeters = Geolocator.distanceBetween(
+      previousTarget.latitude, previousTarget.longitude,
+      target.latitude, target.longitude,
+    );
+    final speed = position.speed.isFinite ? position.speed : 0.0;
+    // GPS jitter at a standstill must not keep moving the map camera:
+    // MapLibre then repeatedly recalculates street and house-number labels.
+    if (!movedMeters.isFinite || movedMeters < 5.0 || speed < 0.8 ||
+        now - _lastIdleCameraUpdateMs < 1200) return;
+    _lastIdleCameraTarget = target;
+    _lastIdleCameraUpdateMs = now;
     _cameraFollowInProgress = true;
     try {
       await controller.animateCamera(CameraUpdate.newCameraPosition(CameraPosition(
