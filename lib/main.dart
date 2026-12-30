@@ -582,6 +582,11 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final now = _birdNowMs(), point = _birdPositionAt(_birdNowMs()) ?? _lastMarkerPoint ?? _birdGpsAnchor;
     if (point == null) return;
     _birdGpsAnchor = point; _birdGpsAnchorElapsedMs = now; _birdSpeedMetersPerSecond = 0;
+    final frozenBearing = _birdBearingAt(now);
+    _birdBearingFrom = frozenBearing;
+    _birdBearingTo = frozenBearing;
+    _birdBearingStartedAtMs = now;
+    _birdHeading = frozenBearing;
     _birdCorrectionLatitude = 0; _birdCorrectionLongitude = 0; _birdCorrectionStartedAtMs = now;
   }
 
@@ -631,6 +636,12 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     try {
       final previousSegment = _birdRouteSegmentIndex, point = _snapBirdToRemainingRoute(raw);
       final routeSegmentChanged = _birdRouteSegmentIndex != previousSegment;
+      if (routeSegmentChanged) {
+        _birdBearingFrom = _birdBearingAt(now);
+        _birdBearingTo = _navigationBearing;
+        _birdBearingStartedAtMs = now;
+        _birdHeading = _navigationBearing;
+      }
       final bearing = _birdBearingAt(now);
       final age = math.max(0, now - _birdGpsAnchorElapsedMs);
       final deceleration = (1.0 - age / _birdDeadReckoningDurationMs).clamp(0.0, 1.0);
