@@ -560,43 +560,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   // The marker is fixed between real GPS updates. No interpolation or prediction.
   LatLng? _birdPositionAt(int nowMs) => _lastMarkerPoint ?? _birdGpsAnchor;
 
-  LatLng _snapBirdToRemainingRoute(LatLng position) {
-    if (_routePoints.length < 2) return position;
-    final lastSegment = _birdRouteSegmentIndex.clamp(0, _routePoints.length - 2).toInt();
-    // Keep the bird on the immediate route neighborhood; never jump to a
-    // distant segment merely because a noisy GPS fix is closer to it.
-    // Do not let GPS noise pull the bird backwards or onto a distant route loop.
-    final first = lastSegment;
-    final last = _routeSearchEndIndex(lastSegment);
-    final latScale = 111320.0;
-    final lonScale = 111320.0 * math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
-    var bestDistance = double.infinity, bestScore = double.infinity;
-    var forwardMeters = 0.0;
-    var bestIndex = lastSegment, bestT = 0.0, bestBearing = _birdHeading;
-    for (var i = first; i <= last; i++) {
-      final a = _routePoints[i], b = _routePoints[i + 1], bearing = _bearingBetween(a, b);
-      // Route geometry is authoritative; noisy GPS course must not detach the bird.
-      final ax = (a.longitude - position.longitude) * lonScale, ay = (a.latitude - position.latitude) * latScale;
-      final bx = (b.longitude - position.longitude) * lonScale, by = (b.latitude - position.latitude) * latScale;
-      final dx = bx - ax, dy = by - ay, lengthSquared = dx * dx + dy * dy;
-      final t = lengthSquared < 0.01 ? 0.0 : (-(ax * dx + ay * dy) / lengthSquared).clamp(0.0, 1.0);
-      final px = ax + t * dx, py = ay + t * dy, distance = math.sqrt(px * px + py * py);
-      final score = distance + forwardMeters * 0.08;
-      if (score < bestScore) { bestScore = score; bestDistance = distance; bestIndex = i; bestT = t; bestBearing = bearing; }
-      forwardMeters += Geolocator.distanceBetween(
-        a.latitude, a.longitude, b.latitude, b.longitude,
-      );
-    }
-    if (!bestDistance.isFinite || bestDistance > 40.0) {
-      // Never fall back to raw/predicted GPS: hold the last road-locked point.
-      return _lastMarkerPoint ?? _routePoints[lastSegment];
-    }
-    _birdRouteSegmentIndex = bestIndex; _routeProgressIndex = bestIndex; _navigationBearing = bestBearing;
-    final a = _routePoints[bestIndex], b = _routePoints[bestIndex + 1];
-    return LatLng(a.latitude + (b.latitude - a.latitude) * bestT,
-        a.longitude + (b.longitude - a.longitude) * bestT);
-  }
-
   void _freezeBirdAtCurrentPosition() {
     final now = _birdNowMs(), point = _birdPositionAt(_birdNowMs()) ?? _lastMarkerPoint ?? _birdGpsAnchor;
     if (point == null) return;
