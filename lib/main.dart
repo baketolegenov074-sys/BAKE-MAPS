@@ -390,7 +390,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       );
       await _updateUserPosition(position);
       await _positionSubscription?.cancel();
-      final streamSettings = defaultTargetPlatform == TargetPlatform.android
+      final streamSettings = Platform.isAndroid
           ? AndroidSettings(
               accuracy: LocationAccuracy.bestForNavigation,
               distanceFilter: 0,
