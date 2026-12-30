@@ -283,7 +283,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   double _navigationBearing = 0;
   LatLng? _previousGpsPoint;
   LatLng? _lastMarkerPoint;
-  dynamic _navigationSymbol;
   bool _birdStyleReady = false;
   bool _birdFrameLoopActive = false;
   bool _birdFrameRenderInProgress = false;
@@ -906,18 +905,15 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       return;
     }
 
-    final options = SymbolOptions(
-      geometry: point,
-      iconImage: 'bake_navigation_arrow',
-      iconSize: 1.90,
-      iconRotate: _isNavigating || _routePoints.length > 1 ? 0 : _navigationBearing,
-      iconAnchor: 'center',
-    );
-    if (_navigationSymbol == null) {
-      _navigationSymbol = await controller.addSymbol(options);
-    } else {
-      await controller.updateSymbol(_navigationSymbol, options);
-    }
+    // One marker implementation for idle, route preview and active navigation:
+    // the same GeoJSON source + SymbolLayer used by BAKE Taxi Driver.
+    await _ensureNavigationBirdLayer();
+    if (!_birdStyleReady) return;
+    await controller.setGeoJsonSource('bake-navigation-bird-source', {
+      'type': 'Feature',
+      'properties': {'bearing': _navigationBearing},
+      'geometry': {'type': 'Point', 'coordinates': [point.longitude, point.latitude]},
+    });
 
     if (forcedPoint != null || _lastMarkerPoint == null || !_isNavigating) {
       _stopBirdFrameLoop();
@@ -1982,10 +1978,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     _birdCorrectionLongitude = 0;
     _birdLastCameraUpdateMs = 0;
     _birdLastSourceUpdateMs = 0;
-    if (_navigationSymbol != null) {
-      try { await _mapController?.removeSymbol(_navigationSymbol); } catch (_) {}
-      _navigationSymbol = null;
-    }
     await _ensureNavigationBirdLayer();
     await _setBirdViewportPadding(true);
     setState(() {
@@ -2016,17 +2008,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     });
     _stopBirdFrameLoop();
     _birdGpsAnchor = _lastMarkerPoint;
-    final controller = _mapController;
-    if (controller != null && _mapLoaded) {
-      try {
-        final ids = await controller.getSourceIds();
-        if (ids.contains('bake-navigation-bird-source')) {
-          await controller.setGeoJsonSource('bake-navigation-bird-source', {
-            'type': 'FeatureCollection', 'features': <Map<String, dynamic>>[],
-          });
-        }
-      } catch (_) {}
-    }
     final point = _lastMarkerPoint;
     final position = _currentPosition;
     if (point != null && position != null) {
@@ -2172,7 +2153,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   }
 
   Future<void> _onStyleLoaded() async {
-    _navigationSymbol = null;
     _birdStyleReady = false;
     _birdViewportPaddingApplied = false;
     await _registerMapObjectImages();
