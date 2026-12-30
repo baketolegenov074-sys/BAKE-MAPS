@@ -163,14 +163,29 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
             }
             else -> nearestOriginSnap
         }
-        // Prefer the directed approach that generally leads from the start toward the destination.
-        // This keeps the existing BAKEIDX1 graph and avoids snapping to the opposite carriageway when both sides are equally close.
-        val endSnap = snapToRoad(
+        // Keep the established directed snap on local roads (<= 40 km/h).
+        // On major roads, the start bearing can incorrectly reject the opposite
+        // carriageway at B. Recheck without a heading and switch only when a
+        // closer major-road edge is found; A* must then reach that carriageway
+        // through the graph's legal junction connections.
+        val directedEndSnap = snapToRoad(
             endLat, endLon, 180.0,
             bearing = routeBearing,
             currentSpeedKmh = 30f,
             preferredRoadName = endRoadName
         )
+        val endSnap = if (directedEndSnap != null && directedEndSnap.speedKmh > 40) {
+            val nearestMajorEndSnap = snapToRoad(
+                endLat, endLon, 180.0,
+                currentSpeedKmh = 0f,
+                preferredRoadName = endRoadName
+            )
+            nearestMajorEndSnap?.takeIf {
+                it.speedKmh > 40 && it.distanceMeters + 3.0 < directedEndSnap.distanceMeters
+            } ?: directedEndSnap
+        } else {
+            directedEndSnap
+        }
         val start = if (originSnap != null) {
             Candidate(originSnap.toNode, 0.0)
         } else {
