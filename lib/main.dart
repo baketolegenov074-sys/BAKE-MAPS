@@ -767,7 +767,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       final turnZoom = approachingTurn && turnDistance > 0 && turnDistance < 400
           ? 0.55 * ((400.0 - turnDistance) / 400.0).clamp(0.0, 1.0)
           : 0.0;
-      final zoom = (baseZoom + turnZoom).clamp(0.0, 17.8);
+      final zoom = (baseZoom + turnZoom).clamp(0.0, 17.8).toDouble();
       final cameraTargetBearing = _lastRouteMatchDistanceMeters <= 40.0
           ? _navigationBearing
           : bearing;
