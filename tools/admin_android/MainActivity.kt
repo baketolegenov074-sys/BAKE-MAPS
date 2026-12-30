@@ -1,12 +1,17 @@
 package com.bakemaps.bake_maps
 import android.app.Activity
 import android.content.Intent
+import android.location.Location
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import java.io.File
 import androidx.documentfile.provider.DocumentFile
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +31,7 @@ class MainActivity : FlutterActivity() {
         private const val REQUEST_SHARED_FOLDER = 7413
         private const val REQUEST_ROUTER_GRAPH = 7414
         private const val ROUTER_CHANNEL = "com.bakemaps.bake_maps/router"
+        private const val MOTION_EVENTS_CHANNEL = "com.bakemaps.bake_maps/motion/events"
         private const val PREFS = "bake_maps_shared"
         private const val TREE_URI = "tree_uri"
         private const val MAP_TREE_URI = "map_tree_uri"
@@ -35,11 +41,97 @@ class MainActivity : FlutterActivity() {
     private var pendingGraph: MethodChannel.Result? = null
     private val routerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val compactRouter by lazy { CompactGraphRouter(this) }
+    private val motionFusion by lazy { DriverMotionFusion(this) }
+    private var motionEventSink: EventChannel.EventSink? = null
+    private var motionFusionRunning = false
+    private val motionHandler = Handler(Looper.getMainLooper())
+    private val motionPoll = object : Runnable {
+        override fun run() {
+            if (!motionFusionRunning || motionEventSink == null) return
+            motionFusion.estimate()?.let { estimate ->
+                motionEventSink?.success(mapOf(
+                    "latitude" to estimate.latitude,
+                    "longitude" to estimate.longitude,
+                    "accuracy" to estimate.accuracy.toDouble(),
+                    "speed" to estimate.speed.toDouble(),
+                    "bearing" to estimate.bearing.toDouble()
+                ))
+            }
+            motionHandler.postDelayed(this, 50L)
+        }
+    }
     private var server: PmtilesSafRangeServer? = null
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        EventChannel(engine.dartExecutor.binaryMessenger, MOTION_EVENTS_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    motionEventSink = events
+                    if (motionFusionRunning && events != null) {
+                        motionHandler.removeCallbacks(motionPoll)
+                        motionHandler.post(motionPoll)
+                    }
+                }
+                override fun onCancel(arguments: Any?) {
+                    motionEventSink = null
+                    motionHandler.removeCallbacks(motionPoll)
+                    motionFusionRunning = false
+                    motionFusion.stop()
+                }
+            })
         MethodChannel(engine.dartExecutor.binaryMessenger, ROUTER_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
+                "startMotionFusion" -> {
+                    if (packageName.endsWith(".admin")) {
+                        result.success(false)
+                    } else {
+                        motionFusion.start()
+                        motionFusionRunning = motionFusion.available
+                        if (motionFusionRunning && motionEventSink != null) {
+                            motionHandler.removeCallbacks(motionPoll)
+                            motionHandler.post(motionPoll)
+                        }
+                        result.success(motionFusion.available)
+                    }
+                }
+                "stopMotionFusion" -> {
+                    motionHandler.removeCallbacks(motionPoll)
+                    motionFusionRunning = false
+                    motionFusion.stop()
+                    result.success(true)
+                }
+                "motionGpsFix" -> {
+                    if (!packageName.endsWith(".admin")) {
+                        try {
+                            val latitude = call.argument<Double>("latitude") ?: error("Missing latitude")
+                            val longitude = call.argument<Double>("longitude") ?: error("Missing longitude")
+                            val accuracy = call.argument<Double>("accuracy") ?: 999.0
+                            val speed = call.argument<Double>("speed") ?: 0.0
+                            val bearing = call.argument<Double>("bearing")
+                            val timestamp = call.argument<Long>("timestamp") ?: System.currentTimeMillis()
+                            val ageMs = (System.currentTimeMillis() - timestamp).coerceAtLeast(0L)
+                            val location = Location("gps").apply {
+                                this.latitude = latitude
+                                this.longitude = longitude
+                                this.accuracy = accuracy.toFloat()
+                                this.speed = speed.toFloat().coerceAtLeast(0f)
+                                if (bearing != null && bearing.isFinite() && bearing in 0.0..360.0) {
+                                    setBearing(bearing.toFloat())
+                                }
+                                time = timestamp
+                                setElapsedRealtimeNanos(
+                                    (SystemClock.elapsedRealtimeNanos() - ageMs * 1_000_000L).coerceAtLeast(0L)
+                                )
+                            }
+                            motionFusion.onGpsFix(location)
+                            result.success(true)
+                        } catch (error: Exception) {
+                            result.error("MOTION_GPS_FIX_FAILED", error.message, null)
+                        }
+                    } else {
+                        result.success(false)
+                    }
+                }
                 "setNavigationScreenOn" -> {
                     val keepOn = call.arguments as? Boolean ?: false
                     runOnUiThread {
@@ -452,6 +544,10 @@ class MainActivity : FlutterActivity() {
         pendingFolder?.success(null); pendingFolder = null
         pendingGraph?.success(null); pendingGraph = null
         routerScope.cancel()
+        motionHandler.removeCallbacks(motionPoll)
+        motionFusionRunning = false
+        motionFusion.stop()
+        motionEventSink = null
         try { compactRouter.close() } catch (_: Exception) {}
         server?.close(); server = null
         super.onDestroy()

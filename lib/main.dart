@@ -140,6 +140,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   static const String _mapFileName = 'kazakhstan.pmtiles';
   static const MethodChannel _sharedChannel = MethodChannel('com.bakemaps.admin/pmtiles');
   static const MethodChannel _routerChannel = MethodChannel('com.bakemaps.bake_maps/router');
+  static const MethodChannel _motionChannel = MethodChannel('com.bakemaps.bake_maps/motion/control');
+  static const EventChannel _motionEvents = EventChannel('com.bakemaps.bake_maps/motion/events');
   List<Map<String, dynamic>> _sharedFeatures = [];
   List<Map<String, dynamic>> _bundledGeocoderFeatures = [];
   bool _geocoderGeoJsonLoaded = false;
@@ -253,6 +255,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   bool _isSearchingAddress = false;
   Position? _currentPosition;
   StreamSubscription<Position>? _positionSubscription;
+  StreamSubscription<dynamic>? _motionSubscription;
+  LatLng? _birdInertialPoint;
+  int _birdInertialAtMs = 0;
   Position? _pendingGpsPosition;
   bool _gpsUpdateInProgress = false;
   bool _hasCenteredOnLocation = false;
@@ -600,6 +605,12 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   // Bake Taxi's native MapLibre interpolation: short prediction between fixes
   // and a 350 ms correction blend when a new GPS fix arrives.
   LatLng? _birdPositionAt(int nowMs) {
+    final inertialPoint = _birdInertialPoint;
+    if (inertialPoint != null &&
+        nowMs >= _birdInertialAtMs &&
+        nowMs - _birdInertialAtMs <= 200) {
+      return inertialPoint;
+    }
     final anchor = _birdGpsAnchor ?? _lastMarkerPoint;
     if (anchor == null) return null;
     final horizon = (_birdGpsFixIntervalMs + 400).clamp(0, 1500).toInt();
@@ -611,6 +622,40 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final correction = 1.0 - correctionAge / 350.0;
     return LatLng(predicted.latitude + _birdCorrectionLatitude * correction,
         predicted.longitude + _birdCorrectionLongitude * correction);
+  }
+
+  Future<void> _startBirdMotionFusion() async {
+    _motionSubscription ??= _motionEvents.receiveBroadcastStream().listen(
+      (dynamic event) {
+        if (!_isNavigating || event is! Map) return;
+        final latitude = (event['latitude'] as num?)?.toDouble();
+        final longitude = (event['longitude'] as num?)?.toDouble();
+        final bearing = (event['bearing'] as num?)?.toDouble();
+        if (latitude == null || longitude == null || bearing == null ||
+            !latitude.isFinite || !longitude.isFinite || !bearing.isFinite ||
+            latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return;
+        final delta = ((bearing - _birdBearingTo + 540.0) % 360.0) - 180.0;
+        if (delta.abs() >= 0.5) {
+          _birdBearingTo = (_birdBearingTo + delta * 0.35 + 360.0) % 360.0;
+          _birdHeading = _birdBearingTo;
+        }
+        _birdInertialPoint = LatLng(latitude, longitude);
+        _birdInertialAtMs = _birdNowMs();
+      },
+      onError: (Object _) {},
+    );
+    try {
+      await _motionChannel.invokeMethod<bool>('startMotionFusion');
+    } catch (_) {}
+  }
+
+  void _stopBirdMotionFusion() {
+    final subscription = _motionSubscription;
+    _motionSubscription = null;
+    if (subscription != null) unawaited(subscription.cancel());
+    unawaited(_motionChannel.invokeMethod<void>('stopMotionFusion').catchError((_) {}));
+    _birdInertialPoint = null;
+    _birdInertialAtMs = 0;
   }
 
   void _acceptBirdGpsFix(Position position, LatLng target) {
@@ -638,6 +683,19 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     }
 
     final current = _birdPositionAt(now) ?? _lastMarkerPoint ?? target;
+    _birdInertialPoint = null;
+    _birdInertialAtMs = 0;
+    unawaited(_motionChannel.invokeMethod<void>('motionGpsFix', {
+      'latitude': position.latitude,
+      'longitude': position.longitude,
+      'accuracy': position.accuracy,
+      'speed': reportedSpeed,
+      'bearing': position.heading.isFinite &&
+              position.heading >= 0 && position.heading <= 360
+          ? position.heading
+          : null,
+      'timestamp': position.timestamp.millisecondsSinceEpoch,
+    }).catchError((_) {}));
     final moving = reportedSpeed >= 0.833;
     final canRotate = moving && reportedSpeed >= 1.389;
     final hasGpsBearing = position.heading.isFinite &&
@@ -1613,6 +1671,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (!mounted) return;
     _routeRequestId++;
     _stopBirdFrameLoop();
+    _stopBirdMotionFusion();
     await _setBirdViewportPadding(false);
     await _clearRouteLine();
     final controller = _mapController;
@@ -1951,6 +2010,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           _routeDurationMinutes = null;
           _isNavigating = false;
         });
+        _stopBirdMotionFusion();
       }
       if (mounted && requestId == _routeRequestId && !reroute) {
         if (error is PlatformException && error.code == 'GRAPH_NOT_READY') {
@@ -1991,6 +2051,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _navigationStepIndex = _navigationSteps.length > 1 ? 1 : 0;
     });
     try { await _routerChannel.invokeMethod('setNavigationScreenOn', true); } catch (_) {}
+    await _startBirdMotionFusion();
     await _updateNavigationProgress(_currentPosition!);
     // Start with the same route bearing used by the preview camera. Do not
     // ease from north: that turns the whole map sideways during startup.
@@ -2013,6 +2074,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _navigationStepIndex = 0;
     });
     _stopBirdFrameLoop();
+    _stopBirdMotionFusion();
     _birdGpsAnchor = _lastMarkerPoint;
     final point = _lastMarkerPoint;
     final position = _currentPosition;
@@ -2083,6 +2145,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         }
       } catch (_) {}
     }
+    _stopBirdMotionFusion();
     await _clearRouteLine();
     if (mounted) {
       setState(() {
@@ -2685,6 +2748,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   void dispose() {
     _cameraFollowHoldTimer?.cancel();
     _stopBirdFrameLoop();
+    _stopBirdMotionFusion();
     WidgetsBinding.instance.removeObserver(this);
     _positionSubscription?.cancel();
     _addressSearchDebounce?.cancel();
