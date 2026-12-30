@@ -174,11 +174,29 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
             currentSpeedKmh = 30f,
             preferredRoadName = endRoadName
         )
-        val endSnap = directedEndSnap ?: snapToRoad(
-            endLat, endLon, 180.0,
-            currentSpeedKmh = 0f,
-            preferredRoadName = endRoadName
-        )
+        // On divided major roads, also inspect the nearest carriageway without a heading.
+        // Use the opposite carriageway only when it is itself a major road and at least
+        // 3 m closer to B; A* must reach it through legal graph connections.
+        val nearestMajorEndSnap = if (directedEndSnap != null && directedEndSnap.speedKmh > 40) {
+            snapToRoad(
+                endLat, endLon, 180.0,
+                currentSpeedKmh = 0f,
+                preferredRoadName = endRoadName
+            )
+        } else {
+            null
+        }
+        val endSnap = when {
+            nearestMajorEndSnap != null &&
+                nearestMajorEndSnap.speedKmh > 40 &&
+                nearestMajorEndSnap.distanceMeters + 3.0 < directedEndSnap!!.distanceMeters ->
+                nearestMajorEndSnap
+            else -> directedEndSnap ?: snapToRoad(
+                endLat, endLon, 180.0,
+                currentSpeedKmh = 0f,
+                preferredRoadName = endRoadName
+            )
+        }
         val start = if (originSnap != null) {
             Candidate(originSnap.toNode, 0.0)
         } else {
