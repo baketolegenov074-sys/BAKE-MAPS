@@ -2139,6 +2139,36 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         filter: ['==', ['get', 'kind'], 'route'],
       );
     }
+    if (!layerIds.contains('bake-active-route-access-casing')) {
+      await controller.addLineLayer(
+        sourceId,
+        'bake-active-route-access-casing',
+        const LineLayerProperties(
+          lineColor: '#075B35',
+          lineWidth: 8,
+          lineOpacity: 1,
+          lineCap: 'round',
+          lineJoin: 'round',
+        ),
+        belowLayerId: belowLabels,
+        filter: ['==', ['get', 'kind'], 'access'],
+      );
+    }
+    if (!layerIds.contains('bake-active-route-access-core')) {
+      await controller.addLineLayer(
+        sourceId,
+        'bake-active-route-access-core',
+        const LineLayerProperties(
+          lineColor: '#F2C94C',
+          lineWidth: 4,
+          lineOpacity: 1,
+          lineCap: 'round',
+          lineJoin: 'round',
+        ),
+        belowLayerId: belowLabels,
+        filter: ['==', ['get', 'kind'], 'access'],
+      );
+    }
 
     final routeCoordinates = remainingOnly && _isNavigating
         ? <LatLng>[
@@ -2147,25 +2177,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           ]
         : List<LatLng>.of(_routePoints);
     if (routeCoordinates.length < 2) return;
-    // Continue the active green route from the snapped road point to B.
-    // Keep the router's exact access geometry; only its visual segmentation changes.
     final roadPoint = _destinationRoadPoint;
     final destination = _selectedPoint;
-    if (roadPoint != null && destination != null && routeCoordinates.isNotEmpty) {
-      final accessDistance = Geolocator.distanceBetween(
-        roadPoint.latitude, roadPoint.longitude,
-        destination.latitude, destination.longitude,
-      );
-      final routeEndDistance = Geolocator.distanceBetween(
-        routeCoordinates.last.latitude, routeCoordinates.last.longitude,
-        roadPoint.latitude, roadPoint.longitude,
-      );
-      if (accessDistance >= 1.5 && accessDistance <= 180.0 &&
-          routeEndDistance <= 1.5) {
-        routeCoordinates.add(destination);
-      }
-    }
-
     final features = <Map<String, dynamic>>[
       {
         'type': 'Feature',
@@ -2179,6 +2192,51 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         },
       },
     ];
+
+    // The road graph ends at its last reachable directed road edge.
+    // Never extend the green route with a straight segment to the destination.
+    // Show only a separate yellow dashed access segment from that road point to B.
+    if (roadPoint != null && destination != null) {
+      final accessDistance = Geolocator.distanceBetween(
+        roadPoint.latitude, roadPoint.longitude,
+        destination.latitude, destination.longitude,
+      );
+      final routeEndDistance = Geolocator.distanceBetween(
+        routeCoordinates.last.latitude, routeCoordinates.last.longitude,
+        roadPoint.latitude, roadPoint.longitude,
+      );
+      if (accessDistance >= 1.5 && accessDistance <= 180.0 &&
+          routeEndDistance <= 1.5) {
+        const dashMeters = 4.0;
+        const periodMeters = 7.0;
+        final count = (accessDistance / periodMeters).ceil();
+        for (var i = 0; i < count; i++) {
+          final fromMeters = i * periodMeters;
+          final toMeters = math.min(fromMeters + dashMeters, accessDistance);
+          if (toMeters <= fromMeters) continue;
+          LatLng at(double meters) {
+            final t = (meters / accessDistance).clamp(0.0, 1.0);
+            return LatLng(
+              roadPoint.latitude + (destination.latitude - roadPoint.latitude) * t,
+              roadPoint.longitude + (destination.longitude - roadPoint.longitude) * t,
+            );
+          }
+          final from = at(fromMeters);
+          final to = at(toMeters);
+          features.add({
+            'type': 'Feature',
+            'properties': {'kind': 'access'},
+            'geometry': {
+              'type': 'LineString',
+              'coordinates': [
+                [from.longitude, from.latitude],
+                [to.longitude, to.latitude],
+              ],
+            },
+          });
+        }
+      }
+    }
 
     if (requestId != null && (requestId != _routeRequestId || _selectedPoint == null)) return;
     await controller.setGeoJsonSource(sourceId, {
