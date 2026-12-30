@@ -387,7 +387,14 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   Future<void> _updateUserPosition(Position position) async {
     if (!mounted) return;
-    if (_isNavigating && (!position.accuracy.isFinite || position.accuracy > 25)) return;
+    if (_isNavigating) {
+      if (!position.accuracy.isFinite || position.accuracy > 25) return;
+      // Reject stale/out-of-order fixes before they can advance route progress.
+      final timestampAge = DateTime.now().difference(position.timestamp).inMilliseconds;
+      if (timestampAge > 2500 || timestampAge < -1000) return;
+      final fixElapsed = _birdNowMs() - timestampAge.clamp(0, 1500).toInt();
+      if (_birdLastFixElapsedMs > 0 && fixElapsed <= _birdLastFixElapsedMs) return;
+    }
     if (_isNavigating && position.speed.isFinite && position.speed < 1.0) {
       final lastAccepted = _birdLastAcceptedGpsPoint;
       if (lastAccepted != null) {
