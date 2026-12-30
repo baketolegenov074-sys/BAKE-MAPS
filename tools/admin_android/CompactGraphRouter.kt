@@ -138,18 +138,30 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
             startLat, startLon, 60.0,
             currentSpeedKmh = 0f
         )
-        val isBidirectionalStart = nearestOriginSnap?.let {
-            hasUsableReverseEdge(it.fromNode, it.toNode)
-        } == true
-        val originSnap = if (isBidirectionalStart && routeBearing != null) {
-            snapToRoad(
-                startLat, startLon, 60.0,
-                bearing = routeBearing,
-                currentSpeedKmh = maxOf(startSpeedKmh, 30f),
-                enforceDirection = true
-            ) ?: nearestOriginSnap
-        } else {
-            nearestOriginSnap
+        val reverseOriginSnap = nearestOriginSnap?.let { reverseDirectedSnap(it) }
+        val isBidirectionalStart = reverseOriginSnap != null
+        val originSnap = when {
+            // On low-speed residential/service roads, choose the legal direction
+            // that points toward B. The parked vehicle's last heading must not
+            // create a false trip to the next junction before the route begins.
+            nearestOriginSnap != null && reverseOriginSnap != null && nearestOriginSnap.speedKmh <= 40 -> {
+                val destinationBearing = bearingBetween(startLat, startLon, endLat, endLon)
+                fun angularDifference(a: Double, b: Double): Double =
+                    abs((a - b + 540.0) % 360.0 - 180.0)
+                if (angularDifference(reverseOriginSnap.bearing, destinationBearing) <
+                    angularDifference(nearestOriginSnap.bearing, destinationBearing)
+                ) reverseOriginSnap else nearestOriginSnap
+            }
+            // On faster two-way roads preserve the existing stable vehicle-heading rule.
+            nearestOriginSnap != null && reverseOriginSnap != null && routeBearing != null -> {
+                snapToRoad(
+                    startLat, startLon, 60.0,
+                    bearing = routeBearing,
+                    currentSpeedKmh = maxOf(startSpeedKmh, 30f),
+                    enforceDirection = true
+                ) ?: nearestOriginSnap
+            }
+            else -> nearestOriginSnap
         }
         // Prefer the directed approach that generally leads from the start toward the destination.
         // This keeps the existing BAKEIDX1 graph and avoids snapping to the opposite carriageway when both sides are equally close.
@@ -360,6 +372,42 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
             if (speed > 0) return true
         }
         return false
+    }
+
+    /**
+     * Return the reverse directed edge for the exact same physical segment.
+     * A missing reverse edge means the road is one-way and must keep its graph direction.
+     */
+    private fun reverseDirectedSnap(snap: RoadSnap): RoadSnap? {
+        val data = mapped ?: return null
+        if (snap.toNode !in 0 until nodeCount || snap.fromNode !in 0 until nodeCount) return null
+        val nodeBase = nodesOffset.toInt() + snap.toNode * 40
+        val first = data.getLong(nodeBase + 24).toInt()
+        val count = data.getInt(nodeBase + 32)
+        var fallback: RoadSnap? = null
+        for (j in 0 until count) {
+            val edgeIndex = first + j
+            val edgeBase = edgesOffset.toInt() + edgeIndex * 16
+            if (data.getInt(edgeBase) != snap.fromNode) continue
+            val speed = data.getShort(edgeBase + 8).toInt() and 0xffff
+            if (normalizeSpeedKmh(speed, snap.latitude, snap.longitude) == 0) continue
+            val nameIndex = data.getInt(edgeBase + 10)
+            val fromBase = nodesOffset.toInt() + snap.toNode * 40
+            val toBase = nodesOffset.toInt() + snap.fromNode * 40
+            val bearing = bearingBetween(
+                data.getDouble(fromBase + 8), data.getDouble(fromBase + 16),
+                data.getDouble(toBase + 8), data.getDouble(toBase + 16)
+            )
+            val reverse = RoadSnap(
+                snap.latitude, snap.longitude, bearing, snap.distanceMeters,
+                snap.toNode, snap.fromNode, 1.0 - snap.fraction,
+                edgeIndex, data.getInt(edgeBase + 4).toLong() and 0xffffffffL,
+                normalizeSpeedKmh(speed, snap.latitude, snap.longitude), nameIndex
+            )
+            if (nameIndex == snap.nameIndex) return reverse
+            if (fallback == null) fallback = reverse
+        }
+        return fallback
     }
 
     /** Match a live GPS fix to the closest directed road segment in the local graph. */
