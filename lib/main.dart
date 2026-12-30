@@ -552,6 +552,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   int _lastRemainingRouteDrawMs = 0;
   static const int _birdCorrectionDurationMs = 350;
   static const int _birdBearingDurationMs = 180;
+  // Keep dead reckoning short; route geometry corrects the marker every frame.
   static const int _birdPredictionMaxAgeMs = 1500;
   static const int _birdDeadReckoningDurationMs = 5000;
   int _birdGpsFixIntervalMs = 1000;
