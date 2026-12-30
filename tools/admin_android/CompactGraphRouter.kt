@@ -275,8 +275,14 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
     }
 
     /** Build two distinct detours while discouraging low-speed residential/service links. */
-    fun calculateAlternatives(startLat: Double, startLon: Double, endLat: Double, endLon: Double, endRoadName: String? = null): List<Route> {
-        val primary = calculate(startLat, startLon, endLat, endLon, endRoadName = endRoadName)
+    fun calculateAlternatives(
+        startLat: Double, startLon: Double, endLat: Double, endLon: Double,
+        endRoadName: String? = null, startBearing: Float? = null, startSpeedKmh: Float = 0f
+    ): List<Route> {
+        val primary = calculate(
+            startLat, startLon, endLat, endLon, endRoadName = endRoadName,
+            startBearing = startBearing, startSpeedKmh = startSpeedKmh
+        )
         val edges = primary.edgeIndices
         if (edges.size < 4) return listOf(primary)
         val candidates = ArrayList<Route>()
@@ -292,7 +298,9 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
                         startLat, startLon, endLat, endLon,
                         endRoadName = endRoadName,
                         excludedEdgeIndices = blocked,
-                        preferMajorRoads = true
+                        preferMajorRoads = true,
+                        startBearing = startBearing,
+                        startSpeedKmh = startSpeedKmh
                     )
                     val candidateSet = candidate.edgeIndices.toSet()
                     val overlapsExisting = candidates.any { existing ->

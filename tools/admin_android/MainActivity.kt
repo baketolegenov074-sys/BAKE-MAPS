@@ -205,6 +205,37 @@ class MainActivity : FlutterActivity() {
                         else result.error("ROUTE_BUILD_FAILED", message, null)
                     }
                 }
+                "buildRouteAlternatives" -> routerScope.launch {
+                    try {
+                        val startLat = call.argument<Double>("startLat") ?: error("Не задана начальная широта")
+                        val startLon = call.argument<Double>("startLon") ?: error("Не задана начальная долгота")
+                        val endLat = call.argument<Double>("endLat") ?: error("Не задана конечная широта")
+                        val endLon = call.argument<Double>("endLon") ?: error("Не задана конечная долгота")
+                        val startBearing = call.argument<Double>("startBearing")?.toFloat()
+                        val startSpeedKmh = call.argument<Double>("startSpeedKmh")?.toFloat() ?: 0f
+                        val routes = withContext(Dispatchers.Default) {
+                            check(compactRouter.isReady()) { "Граф дорог не загружен" }
+                            compactRouter.calculateAlternatives(
+                                startLat, startLon, endLat, endLon,
+                                startBearing = startBearing,
+                                startSpeedKmh = startSpeedKmh
+                            )
+                        }
+                        result.success(mapOf("routes" to routes.map { route ->
+                            mapOf(
+                                "points" to route.coordinates.map { listOf(it.first, it.second) },
+                                "distanceMeters" to route.distanceMeters.toDouble(),
+                                "endSnapDistanceMeters" to route.endSnapDistanceMeters,
+                                "durationSeconds" to route.durationSeconds.toDouble(),
+                                "steps" to buildRouteSteps(route.coordinates)
+                            )
+                        }))
+                    } catch (error: Exception) {
+                        val message = error.message ?: "Не удалось построить варианты маршрута"
+                        if (message == "Граф дорог не загружен") result.error("GRAPH_NOT_READY", message, null)
+                        else result.error("ROUTE_BUILD_FAILED", message, null)
+                    }
+                }
                 "snapToRoad" -> routerScope.launch {
                     try {
                         val latitude = call.argument<Double>("latitude") ?: error("Не задана широта")

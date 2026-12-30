@@ -263,6 +263,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   bool _hasCenteredOnLocation = false;
   double _currentZoom = 15.0;
   Timer? _cameraFollowHoldTimer;
+  int _activeMapPointers = 0;
   bool _cameraFollowPaused = false;
   bool _cameraFollowInProgress = false;
   LatLng? _lastObservedCameraTarget;
@@ -278,6 +279,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   bool _isRerouting = false;
   int _routeRequestId = 0;
   List<LatLng> _routePoints = [];
+  List<Map<String, dynamic>> _routeAlternatives = [];
+  int _selectedRouteIndex = 0;
   LatLng? _destinationRoadPoint;
   bool _isPickingDestination = false;
   LatLng? _pendingDestinationPoint;
@@ -1672,6 +1675,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     _routeRequestId++;
     _stopBirdFrameLoop();
     _stopBirdMotionFusion();
+    _routeAlternatives = [];
+    _selectedRouteIndex = 0;
     await _setBirdViewportPadding(false);
     await _clearRouteLine();
     final controller = _mapController;
@@ -1763,12 +1768,77 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final controller = _mapController;
     if (controller == null || !_mapLoaded) return;
     final sourceIds = await controller.getSourceIds();
-    if (sourceIds.contains('bake-active-route-source')) {
-      await controller.setGeoJsonSource('bake-active-route-source', {
+    for (final sourceId in ['bake-active-route-source', 'bake-alternative-routes-source']) {
+      if (sourceIds.contains(sourceId)) {
+        await controller.setGeoJsonSource(sourceId, {
+          'type': 'FeatureCollection',
+          'features': <Map<String, dynamic>>[],
+        });
+      }
+    }
+  }
+
+  Future<void> _drawAlternativeRouteLines() async {
+    final controller = _mapController;
+    if (controller == null || !_mapLoaded || _routeAlternatives.length < 2) return;
+    const sourceId = 'bake-alternative-routes-source';
+    final sourceIds = await controller.getSourceIds();
+    if (!sourceIds.contains(sourceId)) {
+      await controller.addGeoJsonSource(sourceId, {
         'type': 'FeatureCollection',
         'features': <Map<String, dynamic>>[],
       });
     }
+    final layerIds = await controller.getLayerIds();
+    if (!layerIds.contains('bake-alternative-routes-line')) {
+      await controller.addLineLayer(
+        sourceId,
+        'bake-alternative-routes-line',
+        const LineLayerProperties(
+          lineColor: '#8492A6', lineWidth: 7, lineOpacity: 0.82,
+          lineCap: 'round', lineJoin: 'round',
+        ),
+        belowLayerId: layerIds.contains('road-labels') ? 'road-labels' : null,
+      );
+    }
+    final features = <Map<String, dynamic>>[];
+    for (var index = 1; index < _routeAlternatives.length; index++) {
+      final points = _routeAlternatives[index]['points'] as List<LatLng>;
+      if (points.length < 2) continue;
+      features.add({
+        'type': 'Feature',
+        'properties': {'kind': 'alternative', 'routeIndex': index},
+        'geometry': {
+          'type': 'LineString',
+          'coordinates': points.map((point) => [point.longitude, point.latitude]).toList(),
+        },
+      });
+    }
+    await controller.setGeoJsonSource(sourceId, {
+      'type': 'FeatureCollection', 'features': features,
+    });
+  }
+
+  Future<void> _selectRouteAlternative(int index) async {
+    if (_isNavigating || _isBuildingRoute || index < 0 || index >= _routeAlternatives.length) return;
+    final option = _routeAlternatives[index];
+    final points = option['points'] as List<LatLng>;
+    final steps = option['steps'] as List<Map<String, dynamic>>;
+    if (points.length < 2) return;
+    setState(() {
+      _selectedRouteIndex = index;
+      _routePoints = points;
+      _navigationSteps = steps;
+      _navigationStepIndex = steps.length > 1 ? 1 : 0;
+      _routeProgressIndex = 0;
+      _birdRouteSegmentIndex = 0;
+      _navigationBearing = _bearingBetween(points[0], points[1]);
+      _routeDistanceKm = (option['distanceMeters'] as num).toDouble() / 1000;
+      _routeDurationMinutes = (option['durationSeconds'] as num).toDouble() / 60;
+      final snapDistance = (option['endSnapDistanceMeters'] as num?)?.toDouble();
+      _destinationRoadPoint = snapDistance != null && snapDistance <= 180.0 ? points.last : null;
+    });
+    await _drawRouteLine();
   }
 
   Future<void> _drawRouteLine({int? requestId, bool remainingOnly = false}) async {
@@ -1947,26 +2017,44 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       }
       // CompactGraphRouter.buildRoute performs the authoritative road-edge snap
       // and returns that projected road coordinate as the first route point.
-      final result = await _routerChannel.invokeMapMethod<String, dynamic>('buildRoute', {
-        'startLat': origin.latitude, 'startLon': origin.longitude,
-        'endLat': destination.latitude, 'endLon': destination.longitude,
-        'startBearing': origin.heading.isFinite && origin.speed >= 0.8 ? origin.heading : null,
-        'startSpeedKmh': (origin.speed * 3.6).clamp(0.0, 250.0),
-      });
+      final result = await _routerChannel.invokeMapMethod<String, dynamic>(
+        reroute ? 'buildRoute' : 'buildRouteAlternatives',
+        {
+          'startLat': origin.latitude, 'startLon': origin.longitude,
+          'endLat': destination.latitude, 'endLon': destination.longitude,
+          'startBearing': origin.heading.isFinite && origin.speed >= 0.8 ? origin.heading : null,
+          'startSpeedKmh': (origin.speed * 3.6).clamp(0.0, 250.0),
+        },
+      );
       if (!mounted || requestId != _routeRequestId || _selectedPoint == null) return;
       if (result == null) throw Exception('Локальный маршрутизатор не вернул маршрут');
-      final rawPoints = result['points'] as List<dynamic>? ?? [];
-      final points = rawPoints.map((value) {
-        final pair = value as List<dynamic>;
-        return LatLng((pair[0] as num).toDouble(), (pair[1] as num).toDouble());
-      }).toList();
-      final rawSteps = result['steps'] as List<dynamic>? ?? [];
-      final steps = rawSteps.map((value) {
-        final step = Map<String, dynamic>.from(value as Map);
-        step['instruction'] = (step['instruction'] ?? _maneuverInstruction(step)).toString();
-        return step;
-      }).toList();
-      if (points.length < 2) throw Exception('Маршрут содержит недостаточно точек');
+      final rawRoutes = reroute ? <dynamic>[result] : (result['routes'] as List<dynamic>? ?? []);
+      final alternatives = rawRoutes.map((value) {
+        final route = Map<String, dynamic>.from(value as Map);
+        final rawPoints = route['points'] as List<dynamic>? ?? [];
+        final points = rawPoints.map((value) {
+          final pair = value as List<dynamic>;
+          return LatLng((pair[0] as num).toDouble(), (pair[1] as num).toDouble());
+        }).toList();
+        final rawSteps = route['steps'] as List<dynamic>? ?? [];
+        final steps = rawSteps.map((value) {
+          final step = Map<String, dynamic>.from(value as Map);
+          step['instruction'] = (step['instruction'] ?? _maneuverInstruction(step)).toString();
+          return step;
+        }).toList();
+        return <String, dynamic>{
+          'points': points, 'steps': steps,
+          'distanceMeters': (route['distanceMeters'] as num?) ?? 0,
+          'durationSeconds': (route['durationSeconds'] as num?) ?? 0,
+          'endSnapDistanceMeters': route['endSnapDistanceMeters'],
+        };
+      }).where((route) => (route['points'] as List<LatLng>).length >= 2).toList();
+      if (alternatives.isEmpty) throw Exception('Маршрут содержит недостаточно точек');
+      _routeAlternatives = alternatives;
+      _selectedRouteIndex = 0;
+      final selectedRoute = alternatives.first;
+      final points = selectedRoute['points'] as List<LatLng>;
+      final steps = selectedRoute['steps'] as List<Map<String, dynamic>>;
       _routePoints = points;
       _routeProgressIndex = 0;
       _birdRouteSegmentIndex = 0;
@@ -1985,16 +2073,17 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       }
       // Use the router's exact snapped start coordinate for the bird too.
       await _updateNavigationMarker(origin, forcedPoint: points.first);
-      final snapDistance = (result['endSnapDistanceMeters'] as num?)?.toDouble();
+      final snapDistance = (selectedRoute['endSnapDistanceMeters'] as num?)?.toDouble();
       _destinationRoadPoint = snapDistance != null && snapDistance <= 180.0 ? points.last : null;
       _navigationSteps = steps;
       _navigationStepIndex = steps.length > 1 ? 1 : 0;
       _routeProgressIndex = 0;
+      await _drawAlternativeRouteLines();
       await _drawRouteLine(requestId: requestId);
       if (!mounted || requestId != _routeRequestId || _selectedPoint == null) return;
       setState(() {
-        _routeDistanceKm = (result['distanceMeters'] as num).toDouble() / 1000;
-        _routeDurationMinutes = (result['durationSeconds'] as num).toDouble() / 60;
+        _routeDistanceKm = (selectedRoute['distanceMeters'] as num).toDouble() / 1000;
+        _routeDurationMinutes = (selectedRoute['durationSeconds'] as num).toDouble() / 60;
         _navigationInstruction = steps.length > 1 ? steps[1]['instruction'] as String : 'Продолжайте движение';
         _distanceToNextManeuver = 0;
         if (reroute) _isNavigating = true;
@@ -2005,6 +2094,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         if (requestId != _routeRequestId || _selectedPoint == null) return;
         setState(() {
           _routePoints = [];
+          _routeAlternatives = [];
+          _selectedRouteIndex = 0;
           _navigationSteps = [];
           _routeDistanceKm = null;
           _routeDurationMinutes = null;
@@ -2136,6 +2227,24 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     return nearestDistance <= 40.0 ? routeLockedPoint : null;
   }
 
+  void _pauseCameraFollowForPointer() {
+    _cameraFollowHoldTimer?.cancel();
+    if (!_cameraFollowPaused && mounted) {
+      setState(() => _cameraFollowPaused = true);
+    } else {
+      _cameraFollowPaused = true;
+    }
+  }
+
+  void _releaseCameraFollowPointer() {
+    if (_activeMapPointers > 0) _activeMapPointers--;
+    if (_activeMapPointers != 0) return;
+    _cameraFollowHoldTimer?.cancel();
+    _cameraFollowHoldTimer = Timer(const Duration(seconds: 9), () {
+      if (mounted) setState(() => _cameraFollowPaused = false);
+    });
+  }
+
   Future<void> _followUserCamera(Position position) async {
     if (_isNavigating) return;
     final controller = _mapController;
@@ -2173,6 +2282,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         _routeDistanceKm = null;
         _routeDurationMinutes = null;
         _routePoints = [];
+        _routeAlternatives = [];
+        _selectedRouteIndex = 0;
         _navigationSteps = [];
         _isNavigating = false;
         _navigationInstruction = '';
@@ -2793,7 +2904,15 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     return Scaffold(
       body: Stack(
         children: [
-          MapLibreMap(
+          Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (_) {
+              _activeMapPointers++;
+              _pauseCameraFollowForPointer();
+            },
+            onPointerUp: (_) => _releaseCameraFollowPointer(),
+            onPointerCancel: (_) => _releaseCameraFollowPointer(),
+            child: MapLibreMap(
             key: ValueKey(_styleString),
             styleString: _styleString,
             initialCameraPosition: const CameraPosition(
@@ -2810,30 +2929,13 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
             onMapCreated: _onMapCreated,
             onStyleLoadedCallback: _onStyleLoaded,
             onCameraMove: (position) {
-              final previousTarget = _lastObservedCameraTarget;
-              final previousZoom = _lastObservedCameraZoom;
-              if (!_cameraFollowInProgress &&
-                  _birdNowMs() > _cameraFollowIgnoreUntilMs &&
-                  previousTarget != null && previousZoom != null) {
-                final moved = Geolocator.distanceBetween(
-                  previousTarget.latitude, previousTarget.longitude,
-                  position.target.latitude, position.target.longitude,
-                ) > 3;
-                final zoomed = (position.zoom - previousZoom).abs() > 0.05;
-                if (moved || zoomed) {
-                  _cameraFollowPaused = true;
-                  _cameraFollowHoldTimer?.cancel();
-                  _cameraFollowHoldTimer = Timer(const Duration(seconds: 9), () {
-                    if (mounted) setState(() => _cameraFollowPaused = false);
-                  });
-                }
-              }
               _lastObservedCameraTarget = position.target;
               _lastObservedCameraZoom = position.zoom;
               _currentZoom = position.zoom;
               if (_isPickingDestination) _pendingDestinationPoint = position.target;
             },
             onMapClick: (point, coordinates) => _handleMapTap(coordinates),
+            ),
           ),
           Positioned(
             left: 16,
@@ -3102,6 +3204,28 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
                       ]),
                       Text(_isResolvingPoint ? 'Определяем адрес…' : _routeSummary(),
                         style: const TextStyle(color: Color(0xFFF2C94C), fontSize: 13)),
+                      if (!_isNavigating && _routeAlternatives.length > 1) ...[
+                        const SizedBox(height: 8),
+                        const Text('Варианты маршрута', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                        const SizedBox(height: 5),
+                        Wrap(
+                          spacing: 6, runSpacing: 5,
+                          children: List.generate(_routeAlternatives.length, (index) {
+                            final option = _routeAlternatives[index];
+                            final km = ((option['distanceMeters'] as num).toDouble() / 1000).toStringAsFixed(1);
+                            final minutes = ((option['durationSeconds'] as num).toDouble() / 60).round();
+                            return ChoiceChip(
+                              selected: index == _selectedRouteIndex,
+                              label: Text('${index + 1}: $km км · $minutes мин'),
+                              onSelected: _isBuildingRoute ? null : (_) => _selectRouteAlternative(index),
+                              selectedColor: const Color(0xFF28C76F),
+                              labelStyle: TextStyle(color: index == _selectedRouteIndex ? const Color(0xFF11151B) : Colors.white),
+                              backgroundColor: const Color(0xFF303844),
+                              visualDensity: VisualDensity.compact,
+                            );
+                          }),
+                        ),
+                      ],
                       if (_isNavigating) ...[
                         const SizedBox(height: 8),
                         Text(_navigationInstruction,
