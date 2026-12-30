@@ -469,8 +469,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final lastSegment = _routeProgressIndex.clamp(0, _routePoints.length - 2).toInt();
     // Match only the immediate route neighborhood. A wide look-ahead can
     // select a distant parallel/looping segment and teleport progress across town.
-    final start = math.max(0, lastSegment - 1).toInt();
-    final end = math.min(_routePoints.length - 2, lastSegment + 4).toInt();
+    // Navigation progress is monotonic: never rematch behind the passed segment.
+    final start = lastSegment;
+    final end = math.min(_routePoints.length - 2, lastSegment + 3).toInt();
     final latScale = 111320.0;
     final lonScale = 111320.0 * math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
     var bestScore = double.infinity, bestDistance = double.infinity;
@@ -561,8 +562,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final lastSegment = _birdRouteSegmentIndex.clamp(0, _routePoints.length - 2).toInt();
     // Keep the bird on the immediate route neighborhood; never jump to a
     // distant segment merely because a noisy GPS fix is closer to it.
-    final first = math.max(0, lastSegment - 1).toInt();
-    final last = math.min(_routePoints.length - 2, lastSegment + 4).toInt();
+    // Do not let GPS noise pull the bird backwards or onto a distant route loop.
+    final first = lastSegment;
+    final last = math.min(_routePoints.length - 2, lastSegment + 3).toInt();
     final latScale = 111320.0;
     final lonScale = 111320.0 * math.cos(position.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
     var bestDistance = double.infinity, bestScore = double.infinity;
@@ -606,6 +608,17 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (_birdLastFixElapsedMs > 0 && fixElapsed <= _birdLastFixElapsedMs) return;
     final current = _birdPositionAt(now) ?? _lastMarkerPoint ?? target;
     final moving = position.speed.isFinite && position.speed >= 1.0;
+    // Reject impossible projected jumps. High-accuracy GPS can still jump
+    // between parallel streets; accepting every fix makes the marker wander.
+    if (_birdLastFixElapsedMs > 0) {
+      final elapsedSeconds = math.max(0, fixElapsed - _birdLastFixElapsedMs) / 1000.0;
+      final displacement = Geolocator.distanceBetween(
+        current.latitude, current.longitude, target.latitude, target.longitude);
+      final allowed = moving
+          ? math.max(10.0, math.min(55.0, position.speed * elapsedSeconds * 1.8 + 8.0))
+          : 6.0;
+      if (!displacement.isFinite || displacement > allowed) return;
+    }
     final matched = _lastRouteMatchDistanceMeters <= 30.0;
     final nextBearing = matched ? _navigationBearing :
         (moving && position.heading.isFinite ? position.heading : _birdBearingTo);
