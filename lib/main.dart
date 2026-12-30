@@ -254,6 +254,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   List<Map<String, dynamic>> _addressResults = [];
   bool _isSearchingAddress = false;
   Position? _currentPosition;
+  double? _lastStableMovementHeading;
   int _displaySpeedKmh = 0;
   int? _displaySpeedLimitKmh;
   bool _speedLookupInProgress = false;
@@ -538,6 +539,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       if (timestampAge > 30000 || timestampAge < -1000) return;
       final fixElapsed = _birdNowMs() - timestampAge;
       if (_birdLastFixElapsedMs > 0 && fixElapsed <= _birdLastFixElapsedMs) return;
+    }
+    if (position.speed.isFinite && position.speed >= 0.833 &&
+        position.heading.isFinite && position.heading >= 0 && position.heading < 360) {
+      _lastStableMovementHeading = position.heading;
     }
     setState(() => _currentPosition = position);
     unawaited(_refreshSpeedIndicators(position));
@@ -2158,7 +2163,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         {
           'startLat': origin.latitude, 'startLon': origin.longitude,
           'endLat': destination.latitude, 'endLon': destination.longitude,
-          'startBearing': origin.heading.isFinite && origin.speed >= 0.8 ? origin.heading : null,
+          'startBearing': origin.speed >= 0.8 && origin.heading.isFinite && origin.heading >= 0 && origin.heading < 360
+              ? origin.heading : _lastStableMovementHeading,
           'startSpeedKmh': (origin.speed * 3.6).clamp(0.0, 250.0),
         },
       );

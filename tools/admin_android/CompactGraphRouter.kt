@@ -130,16 +130,27 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         startSpeedKmh: Float = 0f
     ): Route {
         val data = requireNotNull(mapped) { "Сначала загрузите граф Казахстана" }
-        // Use only a real GPS heading while the vehicle is moving.
-        // A bearing toward the destination is not the vehicle's road direction
-        // and can reject the road directly under a stationary vehicle.
-        val routeBearing = startBearing?.takeIf { it.isFinite() && startSpeedKmh >= 3f }
-        val originSnap = snapToRoad(
+        // First identify the nearest directed edge without imposing a heading.
+        // One-way edges keep their legal graph direction; two-way edges may use
+        // the last stable vehicle heading even when the car is currently stopped.
+        val routeBearing = startBearing?.takeIf { it.isFinite() && it >= 0f && it < 360f }
+        val nearestOriginSnap = snapToRoad(
             startLat, startLon, 60.0,
-            bearing = routeBearing,
-            currentSpeedKmh = maxOf(startSpeedKmh, 30f),
-            enforceDirection = routeBearing != null
+            currentSpeedKmh = 0f
         )
+        val isBidirectionalStart = nearestOriginSnap?.let {
+            hasUsableReverseEdge(it.fromNode, it.toNode)
+        } == true
+        val originSnap = if (isBidirectionalStart && routeBearing != null) {
+            snapToRoad(
+                startLat, startLon, 60.0,
+                bearing = routeBearing,
+                currentSpeedKmh = maxOf(startSpeedKmh, 30f),
+                enforceDirection = true
+            ) ?: nearestOriginSnap
+        } else {
+            nearestOriginSnap
+        }
         // Prefer the directed approach that generally leads from the start toward the destination.
         // This keeps the existing BAKEIDX1 graph and avoids snapping to the opposite carriageway when both sides are equally close.
         val endSnap = snapToRoad(
@@ -330,6 +341,26 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
     }
 
     data class RoadSnap(val latitude: Double, val longitude: Double, val bearing: Double, val distanceMeters: Double, val fromNode: Int, val toNode: Int, val fraction: Double, val edgeIndex: Int, val edgeDistance: Long, val speedKmh: Int, val nameIndex: Int)
+
+    /** A reverse edge with usable speed means the road permits both directions. */
+    private fun hasUsableReverseEdge(fromNode: Int, toNode: Int): Boolean {
+        val data = mapped ?: return false
+        if (fromNode !in 0 until nodeCount || toNode !in 0 until nodeCount) return false
+        val nodeBase = nodesOffset.toInt() + toNode * 40
+        val first = data.getLong(nodeBase + 24).toInt()
+        val count = data.getInt(nodeBase + 32)
+        for (j in 0 until count) {
+            val edgeBase = edgesOffset.toInt() + (first + j) * 16
+            if (data.getInt(edgeBase) != fromNode) continue
+            val fromBase = nodesOffset.toInt() + toNode * 40
+            val toBase = nodesOffset.toInt() + fromNode * 40
+            val middleLat = (data.getDouble(fromBase + 8) + data.getDouble(toBase + 8)) * 0.5
+            val middleLon = (data.getDouble(fromBase + 16) + data.getDouble(toBase + 16)) * 0.5
+            val speed = normalizeSpeedKmh(data.getShort(edgeBase + 8).toInt() and 0xffff, middleLat, middleLon)
+            if (speed > 0) return true
+        }
+        return false
+    }
 
     /** Match a live GPS fix to the closest directed road segment in the local graph. */
     @Synchronized
