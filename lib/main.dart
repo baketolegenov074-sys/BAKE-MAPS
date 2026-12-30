@@ -266,8 +266,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   int _activeMapPointers = 0;
   bool _cameraFollowPaused = false;
   bool _cameraFollowInProgress = false;
-  LatLng? _lastObservedCameraTarget;
-  double? _lastObservedCameraZoom;
   bool _isGettingLocation = false;
   LatLng? _selectedPoint;
   String _selectedAddress = '';
@@ -304,7 +302,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   int _birdLastCameraUpdateMs = 0;
   int _birdLastSourceUpdateMs = 0;
   bool _birdCameraUpdateInProgress = false;
-  int _cameraFollowIgnoreUntilMs = 0;
   double _birdSpeedMetersPerSecond = 0;
   double _birdHeading = 0;
   double _birdCorrectionLatitude = 0;
@@ -763,7 +760,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       const tilt = 45.0;
       _cameraFollowInProgress = true;
       try {
-        _cameraFollowIgnoreUntilMs = _birdNowMs() + 210;
       await controller.animateCamera(
           CameraUpdate.newCameraPosition(CameraPosition(target: point, zoom: zoom, bearing: bearing, tilt: tilt)),
           duration: const Duration(milliseconds: 220),
@@ -2161,7 +2157,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (controller != null && _mapLoaded) {
       _cameraFollowInProgress = true;
       try {
-        _cameraFollowIgnoreUntilMs = _birdNowMs() + 350;
         await controller.animateCamera(
           CameraUpdate.newCameraPosition(CameraPosition(
             target: routeStart, zoom: 17.8, bearing: routeBearing, tilt: 45,
@@ -2929,8 +2924,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
             onMapCreated: _onMapCreated,
             onStyleLoadedCallback: _onStyleLoaded,
             onCameraMove: (position) {
-              _lastObservedCameraTarget = position.target;
-              _lastObservedCameraZoom = position.zoom;
               _currentZoom = position.zoom;
               if (_isPickingDestination) _pendingDestinationPoint = position.target;
             },
