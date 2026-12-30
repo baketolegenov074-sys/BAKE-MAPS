@@ -195,7 +195,7 @@ class MainActivity : FlutterActivity() {
                                 "distanceMeters" to route.distanceMeters.toDouble(),
                                 "endSnapDistanceMeters" to route.endSnapDistanceMeters,
                                 "durationSeconds" to route.durationSeconds.toDouble(),
-                                "steps" to buildRouteSteps(route.coordinates)
+                                "steps" to buildRouteSteps(route)
                             )
                         }
                         result.success(payload)
@@ -227,7 +227,7 @@ class MainActivity : FlutterActivity() {
                                 "distanceMeters" to route.distanceMeters.toDouble(),
                                 "endSnapDistanceMeters" to route.endSnapDistanceMeters,
                                 "durationSeconds" to route.durationSeconds.toDouble(),
-                                "steps" to buildRouteSteps(route.coordinates)
+                                "steps" to buildRouteSteps(route)
                             )
                         }))
                     } catch (error: Exception) {
@@ -412,7 +412,8 @@ class MainActivity : FlutterActivity() {
             }
         }
     }
-    private fun buildRouteSteps(points: List<Pair<Double, Double>>): List<Map<String, Any>> {
+    private fun buildRouteSteps(route: CompactGraphRouter.Route): List<Map<String, Any>> {
+        val points = route.coordinates
         if (points.isEmpty()) return emptyList()
         fun location(point: Pair<Double, Double>) = listOf(point.second, point.first)
         fun bearing(a: Pair<Double, Double>, b: Pair<Double, Double>): Double {
@@ -431,7 +432,10 @@ class MainActivity : FlutterActivity() {
                 bearing(points[index - 1], points[index]) + 540.0) % 360.0 - 180.0
             if (abs(delta) >= 30.0) {
                 val modifier = if (delta > 0) "right" else "left"
-                steps.add(mapOf("location" to location(points[index]), "distance" to 0.0, "name" to "",
+                val edgeIndex = route.edgeIndices.getOrNull(index)
+                    ?: route.edgeIndices.getOrNull(index - 1)
+                val roadName = edgeIndex?.let { compactRouter.roadNameForEdge(it) }.orEmpty()
+                steps.add(mapOf("location" to location(points[index]), "distance" to 0.0, "name" to roadName,
                     "maneuver" to mapOf("type" to "turn", "modifier" to modifier),
                     "instruction" to if (modifier == "right") "Поверните направо" else "Поверните налево"))
             }

@@ -289,6 +289,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   String _navigationInstruction = '';
   double _distanceToNextManeuver = 0;
   double _navigationBearing = 0;
+  double _cameraBearing = 0;
   LatLng? _previousGpsPoint;
   LatLng? _lastMarkerPoint;
   bool _birdStyleReady = false;
@@ -755,13 +756,28 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     try {
       await _setBirdViewportPadding(true);
       final speedKmh = speed.isFinite ? (speed * 3.6).clamp(0.0, 250.0) : 0.0;
-      // Preserve the requested 17.8 -> 15.7 zoom range by 60 km/h.
-      final zoom = 17.8 - 2.1 * (speedKmh / 60.0).clamp(0.0, 1.0);
+      // Keep the normal 17.8 -> 15.7 speed range; add a small zoom-in
+      // only when the active instruction is an actual upcoming turn.
+      final baseZoom = 17.8 - 2.1 * (speedKmh / 60.0).clamp(0.0, 1.0);
+      final instruction = _navigationInstruction.toLowerCase();
+      final approachingTurn = instruction.contains('налево') ||
+          instruction.contains('направо') || instruction.contains('развер') ||
+          instruction.contains('съезд');
+      final turnDistance = _distanceToNextManeuver;
+      final turnZoom = approachingTurn && turnDistance > 0 && turnDistance < 400
+          ? 0.55 * ((400.0 - turnDistance) / 400.0).clamp(0.0, 1.0)
+          : 0.0;
+      final zoom = (baseZoom + turnZoom).clamp(0.0, 17.8);
+      final cameraTargetBearing = _lastRouteMatchDistanceMeters <= 40.0
+          ? _navigationBearing
+          : bearing;
+      final bearingDelta = ((cameraTargetBearing - _cameraBearing + 540.0) % 360.0) - 180.0;
+      _cameraBearing = (_cameraBearing + bearingDelta * 0.75 + 360.0) % 360.0;
       const tilt = 45.0;
       _cameraFollowInProgress = true;
       try {
       await controller.animateCamera(
-          CameraUpdate.newCameraPosition(CameraPosition(target: point, zoom: zoom, bearing: bearing, tilt: tilt)),
+          CameraUpdate.newCameraPosition(CameraPosition(target: point, zoom: zoom, bearing: _cameraBearing, tilt: tilt)),
           duration: const Duration(milliseconds: 220),
         );
       } finally {
@@ -2148,6 +2164,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final routeBearing = _bearingBetween(routeStart, _routePoints[1]);
     _navigationBearing = routeBearing;
     _birdBearingTo = routeBearing;
+    _cameraBearing = routeBearing;
     _birdHeading = routeBearing;
     _lastMarkerPoint = routeStart;
     _acceptBirdGpsFix(_currentPosition!, routeStart);
@@ -2847,8 +2864,17 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _reloadSharedMapAfterResume();
+      unawaited(_reloadSharedMapAfterResume());
+      if (_isNavigating) unawaited(_resumeNavigationAfterAppSwitch());
     }
+  }
+
+  Future<void> _resumeNavigationAfterAppSwitch() async {
+    // Keep the active route and step index; refresh the GPS fix/stream rather
+    // than rebuilding or clearing navigation when returning from another app.
+    await _initializeLocation();
+    if (!mounted || !_isNavigating) return;
+    await _restoreNavigationBirdLayer();
   }
 
   Future<void> _reloadSharedMapAfterResume() async {
