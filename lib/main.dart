@@ -700,29 +700,46 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     var snappedToRoadGraph = false;
     if (!_isNavigating && forcedPoint == null) {
       try {
-        final movingHeading = position.speed >= 0.8 && position.heading.isFinite;
-        final snap = await _routerChannel.invokeMapMethod<String, dynamic>(
-          'snapToRoad',
-          {
-            'latitude': position.latitude,
-            'longitude': position.longitude,
-            'maxDistanceMeters': 60.0,
-            'bearing': movingHeading ? position.heading : null,
-            'speedKmh': movingHeading ? math.max(position.speed * 3.6, 30.0) : 0.0,
-          },
-        );
-        if (snap != null) {
-          final latitude = (snap['latitude'] as num?)?.toDouble();
-          final longitude = (snap['longitude'] as num?)?.toDouble();
-          final distance = (snap['distanceMeters'] as num?)?.toDouble();
-          final bearing = (snap['bearing'] as num?)?.toDouble();
-          if (latitude != null && longitude != null && distance != null && distance <= 60.0) {
+        // Load the offline road graph before attempting the idle GPS road lock.
+        if (!_isGraphReady) {
+          final status = await _routerChannel.invokeMapMethod<String, dynamic>('initRouter');
+          _isGraphReady = status?['ready'] == true;
+        }
+        if (_isGraphReady) {
+          final movingHeading = position.speed >= 0.8 && position.heading.isFinite;
+          final snap = await _routerChannel.invokeMapMethod<String, dynamic>(
+            'snapToRoad',
+            {
+              'latitude': position.latitude,
+              'longitude': position.longitude,
+              'maxDistanceMeters': 40.0,
+              // A parked GPS course is unreliable; use graph geometry without a heading constraint.
+              'bearing': movingHeading ? position.heading : null,
+              'speedKmh': movingHeading ? math.max(position.speed * 3.6, 30.0) : 0.0,
+            },
+          );
+          final latitude = (snap?['latitude'] as num?)?.toDouble();
+          final longitude = (snap?['longitude'] as num?)?.toDouble();
+          final distance = (snap?['distanceMeters'] as num?)?.toDouble();
+          final bearing = (snap?['bearing'] as num?)?.toDouble();
+          if (latitude != null && longitude != null && distance != null &&
+              distance.isFinite && distance <= 40.0) {
             point = LatLng(latitude, longitude);
             snappedToRoadGraph = true;
             if (bearing != null && bearing.isFinite) _navigationBearing = bearing;
           }
         }
       } catch (_) {}
+      // Never display the raw parking GPS as the vehicle position. If the
+      // current fix cannot be matched, retain the last road-locked position.
+      if (!snappedToRoadGraph) {
+        final lastRoadPoint = _lastMarkerPoint;
+        if (lastRoadPoint != null) {
+          point = lastRoadPoint;
+        } else {
+          return;
+        }
+      }
     }
 
     final previous = _previousGpsPoint;
