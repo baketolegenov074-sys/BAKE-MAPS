@@ -845,16 +845,20 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     try {
       await _setBirdViewportPadding(true);
       final speedKmh = speed.isFinite ? (speed * 3.6).clamp(0.0, 250.0) : 0.0;
-      // Keep the normal 17.8 -> 15.7 speed range; add a small zoom-in
-      // only when the active instruction is an actual upcoming turn.
-      final baseZoom = 17.8 - 2.1 * (speedKmh / 60.0).clamp(0.0, 1.0);
+      // Zoom follows speed across city and highway ranges:
+      // 17.8 at low speed, 15.7 at 60 km/h, 14.7 at 100 km/h.
+      final baseZoom = speedKmh <= 60.0
+          ? 17.8 - 2.1 * (speedKmh / 60.0)
+          : 15.7 - 1.0 * ((speedKmh - 60.0) / 40.0).clamp(0.0, 1.0);
       final instruction = _navigationInstruction.toLowerCase();
       final approachingTurn = instruction.contains('налево') ||
           instruction.contains('направо') || instruction.contains('развер') ||
           instruction.contains('съезд');
       final turnDistance = _distanceToNextManeuver;
-      final turnZoom = approachingTurn && turnDistance > 0 && turnDistance < 400
-          ? 0.55 * ((400.0 - turnDistance) / 400.0).clamp(0.0, 1.0)
+      final turnProgress = ((600.0 - turnDistance) / 600.0).clamp(0.0, 1.0);
+      final slowForTurn = ((70.0 - speedKmh) / 40.0).clamp(0.0, 1.0);
+      final turnZoom = approachingTurn && turnDistance > 0 && turnDistance < 600
+          ? 0.9 * turnProgress * slowForTurn
           : 0.0;
       final zoom = (baseZoom + turnZoom).clamp(0.0, 17.8).toDouble();
       final cameraTargetBearing = _lastRouteMatchDistanceMeters <= 40.0
