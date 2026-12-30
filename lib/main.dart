@@ -395,6 +395,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
               accuracy: LocationAccuracy.bestForNavigation,
               distanceFilter: 0,
               intervalDuration: const Duration(milliseconds: 500),
+              forceLocationManager: true,
             )
           : const LocationSettings(
               accuracy: LocationAccuracy.bestForNavigation,
@@ -441,25 +442,13 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   Future<void> _updateUserPosition(Position position) async {
     if (!mounted) return;
     if (_isNavigating) {
-      if (!position.accuracy.isFinite || position.accuracy > 25) return;
-      // Reject stale/out-of-order fixes before they can advance route progress.
+      if (!position.accuracy.isFinite || position.accuracy > 35) return;
+      // Match the native driver's GPS validity window and reject stale or
+      // out-of-order fixes before route progress is changed.
       final timestampAge = DateTime.now().difference(position.timestamp).inMilliseconds;
-      if (timestampAge > 4000 || timestampAge < -1000) return;
-      final fixElapsed = _birdNowMs() - timestampAge.clamp(0, 1500).toInt();
+      if (timestampAge > 30000 || timestampAge < -1000) return;
+      final fixElapsed = _birdNowMs() - timestampAge;
       if (_birdLastFixElapsedMs > 0 && fixElapsed <= _birdLastFixElapsedMs) return;
-    }
-    if (_isNavigating && position.speed.isFinite && position.speed < 0.3) {
-      final lastAccepted = _birdLastAcceptedGpsPoint;
-      if (lastAccepted != null) {
-        final drift = Geolocator.distanceBetween(lastAccepted.latitude, lastAccepted.longitude,
-            position.latitude, position.longitude);
-        if (drift < 0.8) {
-          setState(() => _currentPosition = position);
-          if (!_birdStationaryLocked) _freezeBirdAtCurrentPosition();
-          _birdStationaryLocked = true;
-          return;
-        }
-      }
     }
     setState(() => _currentPosition = position);
     if (!_hasCenteredOnLocation && _mapLoaded) {
@@ -588,8 +577,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   final Stopwatch _birdClock = Stopwatch()..start();
   LatLng? _birdGpsAnchor;
-  LatLng? _birdLastAcceptedGpsPoint;
-  bool _birdStationaryLocked = false;
   double _birdBearingTo = 0;
   int _birdLastFixElapsedMs = 0;
   int _birdRouteSegmentIndex = 0;
@@ -615,7 +602,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   LatLng? _birdPositionAt(int nowMs) {
     final anchor = _birdGpsAnchor ?? _lastMarkerPoint;
     if (anchor == null) return null;
-    final horizon = (_birdGpsFixIntervalMs + 500).clamp(0, 3000).toInt();
+    final horizon = (_birdGpsFixIntervalMs + 400).clamp(0, 1500).toInt();
     final age = (nowMs - _birdGpsAnchorElapsedMs).clamp(0, horizon).toInt();
     final predicted = _birdSpeedMetersPerSecond >= 0.3
         ? _birdDestinationPoint(anchor, _birdHeading, _birdSpeedMetersPerSecond * age / 1000.0)
@@ -626,87 +613,64 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         predicted.longitude + _birdCorrectionLongitude * correction);
   }
 
-  void _freezeBirdAtCurrentPosition() {
-    final now = _birdNowMs();
-    final point = _birdPositionAt(now) ?? _lastMarkerPoint ?? _birdGpsAnchor;
-    if (point == null) return;
-    _birdGpsAnchor = point;
-    _birdGpsAnchorElapsedMs = now;
-    _birdSpeedMetersPerSecond = 0;
-    _birdCorrectionLatitude = 0;
-    _birdCorrectionLongitude = 0;
-    _birdCorrectionStartedAtMs = now;
-    _birdHeading = _birdBearingTo;
-  }
-
   void _acceptBirdGpsFix(Position position, LatLng target) {
     final now = _birdNowMs();
-    _birdStationaryLocked = false;
-    final timestampAge = DateTime.now().difference(position.timestamp).inMilliseconds.clamp(0, 1500).toInt();
+    final previousPosition = _birdGpsAnchor ?? _lastMarkerPoint;
+    final reportedSpeed = position.speed.isFinite ? position.speed : 0.0;
+
+    // Same standstill filter as the native driver: ignore sub-2 m GPS jitter
+    // while moving slower than 3 km/h; do not invent speed from GPS displacement.
+    if (previousPosition != null && reportedSpeed < 0.833) {
+      final drift = Geolocator.distanceBetween(
+        previousPosition.latitude, previousPosition.longitude,
+        target.latitude, target.longitude,
+      );
+      if (drift < 2.0) return;
+    }
+
+    final timestampAge = DateTime.now().difference(position.timestamp).inMilliseconds;
+    if (timestampAge > 30000 || timestampAge < -1000) return;
     final fixElapsed = now - timestampAge;
     if (_birdLastFixElapsedMs > 0 && fixElapsed <= _birdLastFixElapsedMs) return;
-    var elapsedSeconds = 0.0;
-    var derivedSpeed = 0.0;
-    if (_birdLastFixElapsedMs > 0) {
-      elapsedSeconds = math.max(0, fixElapsed - _birdLastFixElapsedMs) / 1000.0;
-      final displacement = Geolocator.distanceBetween(
-        _lastMarkerPoint?.latitude ?? target.latitude,
-        _lastMarkerPoint?.longitude ?? target.longitude,
-        target.latitude, target.longitude);
-      final previousGps = _birdLastAcceptedGpsPoint;
-      if (previousGps != null && elapsedSeconds >= 0.25) {
-        final gpsDisplacement = Geolocator.distanceBetween(
-          previousGps.latitude, previousGps.longitude, target.latitude, target.longitude);
-        if (gpsDisplacement.isFinite) derivedSpeed = gpsDisplacement / elapsedSeconds;
-      }
-      final reportedSpeed = position.speed.isFinite && position.speed >= 0
-          ? position.speed : 0.0;
-      final speedForFilter = reportedSpeed >= 0.3 && reportedSpeed <= 45.0
-          ? reportedSpeed : derivedSpeed.clamp(0.0, 45.0).toDouble();
-      final allowed = math.max(12.0,
-          math.min(65.0, math.max(speedForFilter, 2.0) * elapsedSeconds * 2.2 + 10.0));
-      if (!displacement.isFinite || displacement > allowed) return;
-    }
-    final reportedSpeed = position.speed.isFinite && position.speed >= 0
-        ? position.speed : 0.0;
-    final speedForMotion = reportedSpeed >= 0.3 && reportedSpeed <= 45.0
-        ? reportedSpeed : derivedSpeed.clamp(0.0, 45.0).toDouble();
-    final moving = speedForMotion >= 0.3;
+
     if (_birdLastFixElapsedMs > 0 && fixElapsed > _birdLastFixElapsedMs) {
       _birdGpsFixIntervalMs = (fixElapsed - _birdLastFixElapsedMs).clamp(250, 2500).toInt();
     }
-    final canRotate = moving && speedForMotion >= 1.389;
+
+    final current = _birdPositionAt(now) ?? _lastMarkerPoint ?? target;
+    final moving = reportedSpeed >= 0.833;
+    final canRotate = moving && reportedSpeed >= 1.389;
+    final hasGpsBearing = position.heading.isFinite &&
+        position.heading >= 0 && position.heading <= 360;
     final nextBearing = _lastRouteMatchDistanceMeters <= 40.0
         ? _navigationBearing
-        : (canRotate && position.heading.isFinite ? position.heading : _birdBearingTo);
-    final headingDelta = ((nextBearing - _birdBearingTo + 540.0) % 360.0) - 180.0;
-    if (_lastRouteMatchDistanceMeters <= 40.0) {
-      // Route geometry is authoritative while snapped: keep the camera aligned
-      // with the same segment used to place the bird.
-      _birdBearingTo = nextBearing;
-    } else if (headingDelta.abs() >= 0.5) {
-      _birdBearingTo = (_birdBearingTo + headingDelta * 0.38 + 360.0) % 360.0;
+        : (canRotate && hasGpsBearing ? position.heading : _birdBearingTo);
+    final normalized = ((nextBearing % 360.0) + 360.0) % 360.0;
+
+    if (canRotate) {
+      final delta = ((normalized - _birdBearingTo + 540.0) % 360.0) - 180.0;
+      if (delta.abs() >= 5.0) {
+        _birdBearingTo = (_birdBearingTo + delta * 0.38 + 360.0) % 360.0;
+      }
     }
-    final currentVisible = _birdLastFixElapsedMs > 0
-        ? (_birdPositionAt(now) ?? _lastMarkerPoint ?? target) : target;
+
     final ageAtReceipt = (now - fixElapsed).clamp(0, 1500).toInt();
     final baseAtNow = moving
-        ? _birdDestinationPoint(target, _birdBearingTo, speedForMotion * ageAtReceipt / 1000.0)
-        : target;
-    _birdCorrectionLatitude = currentVisible.latitude - baseAtNow.latitude;
-    _birdCorrectionLongitude = currentVisible.longitude - baseAtNow.longitude;
+        ? _birdDestinationPoint(target, normalized, reportedSpeed * ageAtReceipt / 1000.0)
+        : current;
+    _birdCorrectionLatitude = current.latitude - baseAtNow.latitude;
+    _birdCorrectionLongitude = current.longitude - baseAtNow.longitude;
     _birdCorrectionStartedAtMs = now;
-    _birdGpsAnchor = target;
+
+    // The native engine keeps the visible marker continuous while resetting
+    // its GPS anchor; it never publishes the raw GPS point as an instant jump.
+    _birdGpsAnchor = moving ? target : current;
     _birdGpsAnchorElapsedMs = fixElapsed;
-    _birdSpeedMetersPerSecond = moving ? speedForMotion : 0.0;
-    _birdHeading = _birdBearingTo;
-    _birdLastAcceptedGpsPoint = LatLng(position.latitude, position.longitude);
+    _birdSpeedMetersPerSecond = moving ? reportedSpeed : 0.0;
+    if (moving) _birdHeading = _birdBearingTo;
     _birdLastFixElapsedMs = fixElapsed;
-    _lastMarkerPoint = target;
-    if (_isNavigating) {
-      _startBirdFrameLoop();
-      unawaited(_renderBirdGpsFix(target, _birdBearingTo, _birdSpeedMetersPerSecond));
-    }
+
+    if (_isNavigating) _startBirdFrameLoop();
   }
 
   Future<void> _setBirdViewportPadding(bool enabled) async {
@@ -730,15 +694,16 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     _birdCameraUpdateInProgress = true;
     try {
       await _setBirdViewportPadding(true);
-    final speedKmh = speed.isFinite ? (speed * 3.6).clamp(0.0, 250.0) : 0.0;
-    final zoom = 17.8 - 1.25 * (speedKmh / 80.0).clamp(0.0, 1.0);
-    final tilt = 18.0 + 22.0 * (speedKmh / 80.0).clamp(0.0, 1.0);
+      final speedKmh = speed.isFinite ? (speed * 3.6).clamp(0.0, 250.0) : 0.0;
+      // Preserve the requested 17.8 -> 15.7 zoom range by 60 km/h.
+      final zoom = 17.8 - 2.1 * (speedKmh / 60.0).clamp(0.0, 1.0);
+      const tilt = 45.0;
       _cameraFollowInProgress = true;
       try {
         _cameraFollowIgnoreUntilMs = _birdNowMs() + 210;
       await controller.animateCamera(
           CameraUpdate.newCameraPosition(CameraPosition(target: point, zoom: zoom, bearing: bearing, tilt: tilt)),
-          duration: const Duration(milliseconds: 120),
+          duration: const Duration(milliseconds: 220),
         );
       } finally {
         _cameraFollowInProgress = false;
@@ -793,7 +758,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (!mounted || !_isNavigating || !_birdStyleReady || controller == null || !_mapLoaded ||
         _birdFrameRenderInProgress) return;
     final now = _birdNowMs();
-    if (_birdLastFixElapsedMs > 0 && now - _birdLastFixElapsedMs > 10000) {
+    if (_birdLastFixElapsedMs > 0 && now - _birdLastFixElapsedMs > 5000) {
       _stopBirdFrameLoop();
       return;
     }
@@ -827,23 +792,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       debugPrint('BAKE MAPS bird frame failed: $error');
     } finally {
       _birdFrameRenderInProgress = false;
-    }
-  }
-
-  Future<void> _renderBirdGpsFix(LatLng point, double bearing, double speed) async {
-    final controller = _mapController;
-    if (!mounted || controller == null || !_mapLoaded || !_isNavigating) return;
-    try {
-      await _ensureNavigationBirdLayer();
-      if (!_birdStyleReady) return;
-      await controller.setGeoJsonSource('bake-navigation-bird-source', {
-        'type': 'Feature', 'properties': {'bearing': bearing},
-        'geometry': {'type': 'Point', 'coordinates': [point.longitude, point.latitude]},
-      });
-      _birdLastCameraUpdateMs = _birdNowMs();
-      await _followBirdCamera(point, bearing, speed);
-    } catch (error) {
-      debugPrint('BAKE MAPS bird GPS update failed: $error');
     }
   }
 
@@ -2024,8 +1972,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _showMessage('Для начала поездки включите GPS.');
       return;
     }
-    _birdLastAcceptedGpsPoint = null;
-    _birdStationaryLocked = false;
     _birdLastFixElapsedMs = 0;
     _birdGpsAnchor = _routePoints.first;
     _birdGpsAnchorElapsedMs = _birdNowMs();
