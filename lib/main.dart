@@ -645,33 +645,81 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (_birdLastFixElapsedMs > 0) {
       _birdGpsFixIntervalMs = (fixElapsed - _birdLastFixElapsedMs)
           .clamp(250, 2500).toInt();
-    }
-    final current = _birdPositionAt(now) ?? _lastMarkerPoint ?? target;
-    final moving = position.speed.isFinite && position.speed >= 1.0;
-    // Reject impossible projected jumps. High-accuracy GPS can still jump
-    // between parallel streets; accepting every fix makes the marker wander.
-    if (_birdLastFixElapsedMs > 0) {
       final elapsedSeconds = math.max(0, fixElapsed - _birdLastFixElapsedMs) / 1000.0;
       final displacement = Geolocator.distanceBetween(
-        current.latitude, current.longitude, target.latitude, target.longitude);
+        _lastMarkerPoint?.latitude ?? target.latitude,
+        _lastMarkerPoint?.longitude ?? target.longitude,
+        target.latitude, target.longitude);
+      final moving = position.speed.isFinite && position.speed >= 1.0;
       final allowed = moving
           ? math.max(10.0, math.min(55.0, position.speed * elapsedSeconds * 1.8 + 8.0))
           : 6.0;
       if (!displacement.isFinite || displacement > allowed) return;
     }
-    final matched = _lastRouteMatchDistanceMeters <= 30.0;
-    final nextBearing = matched ? _navigationBearing :
-        (moving && position.speed >= 1.389 && position.heading.isFinite
-            ? position.heading : _birdBearingTo);
-    _birdBearingFrom = _birdBearingAt(now); _birdBearingTo = nextBearing; _birdBearingStartedAtMs = now;
+    final moving = position.speed.isFinite && position.speed >= 1.0;
+    final nextBearing = _lastRouteMatchDistanceMeters <= 30.0
+        ? _navigationBearing
+        : (moving && position.speed >= 1.389 && position.heading.isFinite
+            ? position.heading : _navigationBearing);
+    _birdBearingFrom = nextBearing;
+    _birdBearingTo = nextBearing;
+    _birdBearingStartedAtMs = now;
     _birdHeading = nextBearing;
-    final baseAtNow = moving ? _birdDestinationPoint(target, nextBearing, position.speed * timestampAge / 1000.0) : target;
-    _birdCorrectionLatitude = current.latitude - baseAtNow.latitude;
-    _birdCorrectionLongitude = current.longitude - baseAtNow.longitude;
-    _birdCorrectionStartedAtMs = now; _birdGpsAnchor = target; _birdGpsAnchorElapsedMs = fixElapsed;
-    _birdSpeedMetersPerSecond = moving ? position.speed : 0;
-    _birdLastAcceptedGpsPoint = LatLng(position.latitude, position.longitude); _birdLastFixElapsedMs = fixElapsed;
-    if (_isNavigating) _startBirdFrameLoop();
+    _birdGpsAnchor = target;
+    _birdGpsAnchorElapsedMs = fixElapsed;
+    _birdSpeedMetersPerSecond = 0;
+    _birdCorrectionLatitude = 0;
+    _birdCorrectionLongitude = 0;
+    _birdCorrectionStartedAtMs = now;
+    _birdLastAcceptedGpsPoint = LatLng(position.latitude, position.longitude);
+    _birdLastFixElapsedMs = fixElapsed;
+    _lastMarkerPoint = target;
+    if (_isNavigating) unawaited(_renderBirdGpsFix(target, nextBearing, position.speed));
+  }
+
+  Future<void> _renderBirdGpsFix(LatLng point, double bearing, double speed) async {
+    final controller = _mapController;
+    if (!mounted || controller == null || !_mapLoaded || !_isNavigating) return;
+    try {
+      final options = SymbolOptions(
+        geometry: point,
+        iconImage: 'bake_navigation_arrow',
+        iconSize: 1.90,
+        iconRotate: 0,
+        iconAnchor: 'center',
+      );
+      if (_navigationSymbol == null) {
+        _navigationSymbol = await controller.addSymbol(options);
+      } else {
+        await controller.updateSymbol(_navigationSymbol, options);
+      }
+      if (!_cameraFollowPaused) {
+        final speedKmh = speed.isFinite ? (speed * 3.6).clamp(0.0, 250.0) : 0.0;
+        final zoom = 17.8 - 1.25 * (speedKmh / 80.0).clamp(0.0, 1.0);
+        final tilt = 18.0 + 22.0 * (speedKmh / 80.0).clamp(0.0, 1.0);
+        final height = MediaQuery.sizeOf(context).height;
+        final metersPerPixel = 156543.03392 *
+            math.cos(point.latitude * math.pi / 180).abs() / math.pow(2, zoom);
+        final cameraTarget = _birdDestinationPoint(
+          point, (bearing + 180.0) % 360.0, metersPerPixel * height * 0.12,
+        );
+        _cameraFollowInProgress = true;
+        try {
+          await controller.moveCamera(CameraUpdate.newCameraPosition(CameraPosition(
+            target: cameraTarget, zoom: zoom, bearing: bearing, tilt: tilt,
+          )));
+        } finally {
+          _cameraFollowInProgress = false;
+        }
+      }
+      final now = _birdNowMs();
+      if (now - _lastRemainingRouteDrawMs >= 500) {
+        _lastRemainingRouteDrawMs = now;
+        unawaited(_drawRouteLine(remainingOnly: true));
+      }
+    } catch (error) {
+      debugPrint('BAKE MAPS bird GPS update failed: $error');
+    }
   }
 
   void _startBirdFrameLoop() {
@@ -1898,7 +1946,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     _lastMarkerPoint = routeStart;
     _acceptBirdGpsFix(_currentPosition!, routeStart);
     await _drawUserLocation();
-    _startBirdFrameLoop();
   }
 
   Future<void> _finishNavigation() async {
@@ -2027,7 +2074,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         geometry: point, iconImage: 'bake_navigation_arrow', iconSize: 1.90,
         iconRotate: 0, iconAnchor: 'center',
       ));
-      _lastMarkerPoint = point; _startBirdFrameLoop();
+      _lastMarkerPoint = point;
     } catch (error) { debugPrint('BAKE MAPS navigation symbol restore failed: $error'); _navigationSymbol = null; }
   }
 
