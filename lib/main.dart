@@ -1136,15 +1136,25 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final rawPoint = LatLng(position.latitude, position.longitude);
     var point = forcedPoint ?? (_isNavigating ? _snapPositionToActiveRoute(position) : rawPoint);
     var snappedToRoadGraph = false;
+    final firstIdleFix = !_isNavigating && forcedPoint == null && _lastMarkerPoint == null;
+    if (firstIdleFix) {
+      // Show the vehicle immediately from the first GPS fix. Road-graph
+      // matching runs afterwards and refines this already-visible position.
+      await _ensureNavigationBirdLayer();
+      if (!_birdStyleReady) return;
+      await controller.setGeoJsonSource('bake-navigation-bird-source', {
+        'type': 'Feature',
+        'properties': {'bearing': _navigationBearing},
+        'geometry': {'type': 'Point', 'coordinates': [rawPoint.longitude, rawPoint.latitude]},
+      });
+      _lastMarkerPoint = rawPoint;
+      _birdGpsAnchor = rawPoint;
+    }
     if (!_isNavigating && forcedPoint == null) {
       final now = _birdNowMs();
       final shouldSnapToRoad = _isGraphReady &&
-          (_lastMarkerPoint == null || now - _lastIdleRoadSnapAtMs >= 1000);
+          (firstIdleFix || now - _lastIdleRoadSnapAtMs >= 1000);
       if (shouldSnapToRoad) _lastIdleRoadSnapAtMs = now;
-      if (_isGraphReady && !shouldSnapToRoad && _lastMarkerPoint != null) {
-        point = _lastMarkerPoint!;
-        snappedToRoadGraph = true;
-      }
       if (shouldSnapToRoad) {
         try {
           final movingHeading = position.speed >= 0.8 &&
@@ -1172,16 +1182,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           }
         } catch (_) {}
       }
-      // Never display the raw parking GPS as the vehicle position. If the
-      // current fix cannot be matched, retain the last road-locked position.
-      if (!snappedToRoadGraph) {
-        final lastRoadPoint = _lastMarkerPoint;
-        if (lastRoadPoint != null) {
-          point = lastRoadPoint;
-        } else {
-          return;
-        }
-      }
+      // GPS remains visible and follows the vehicle even before the graph
+      // is ready or when a particular fix cannot be snapped to a road.
+      if (!snappedToRoadGraph) point = rawPoint;
     }
 
     final previous = _previousGpsPoint;
