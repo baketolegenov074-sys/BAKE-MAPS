@@ -409,6 +409,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   double _navigationBearing = 0;
   double _cameraBearing = 0;
   LatLng? _lastMarkerPoint;
+  bool _hasRoadLockedBirdPosition = false;
   bool _birdStyleReady = false;
   bool _birdFrameLoopActive = false;
   bool _birdFrameRenderInProgress = false;
@@ -466,7 +467,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   Future<void> _initializeRouter() async {
     try {
       final status = await _routerChannel.invokeMapMethod<String, dynamic>('initRouter');
-      if (mounted) setState(() => _isGraphReady = status?['ready'] == true);
+      final ready = status?['ready'] == true;
+      if (mounted) setState(() => _isGraphReady = ready);
+      if (ready && _currentPosition != null) await _drawUserLocation();
     } catch (_) {
       if (mounted) setState(() => _isGraphReady = false);
     }
@@ -480,7 +483,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       if (!mounted) return;
       final ready = result?['ready'] == true;
       setState(() => _isGraphReady = ready);
-      if (ready) _showMessage('Граф дорог загружен. Можно строить маршрут.');
+      if (ready) {
+        _showMessage('Граф дорог загружен. Можно строить маршрут.');
+        await _drawUserLocation();
+      }
     } on PlatformException catch (error) {
       if (mounted) _showMessage('Не удалось загрузить граф: ${error.message ?? error.code}');
     } finally {
@@ -1171,9 +1177,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
             // Reject road-to-road flicker while stationary or crawling. A
             // genuine drive can advance to the next road segment normally.
             final movingForRoadLock = position.speed.isFinite && position.speed >= 2.0;
-            if (previousRoadPoint == null || movingForRoadLock || candidateJump <= 12.0) {
+            if (!_hasRoadLockedBirdPosition || movingForRoadLock || candidateJump <= 12.0) {
               point = candidate;
               snappedToRoadGraph = true;
+              _hasRoadLockedBirdPosition = true;
               if ((previousRoadPoint == null || movingForRoadLock) &&
                   bearing != null && bearing.isFinite) {
                 _navigationBearing = bearing;
@@ -1182,12 +1189,16 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           }
         } catch (_) {}
       }
-      // Keep the last road-locked coordinate during weak GPS fixes. Never
-      // fall back to raw GPS, which makes the bird jump between nearby roads.
+      // Use one GPS fix only as the initial display anchor if road snapping is
+      // not available yet. Never move the marker with subsequent raw GPS fixes.
+      // Once a graph snap succeeds, keep the road lock and reject road flicker.
       if (!snappedToRoadGraph) {
-        final lastRoadPoint = _lastMarkerPoint;
-        if (lastRoadPoint == null) return;
-        point = lastRoadPoint;
+        final lastKnownPoint = _lastMarkerPoint;
+        if (lastKnownPoint == null) {
+          point = rawPoint;
+        } else {
+          point = lastKnownPoint;
+        }
       }
     }
 
@@ -1212,6 +1223,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     });
 
     if (forcedPoint != null || _lastMarkerPoint == null || !_isNavigating) {
+      if (forcedPoint != null) _hasRoadLockedBirdPosition = true;
       _stopBirdFrameLoop();
       _lastMarkerPoint = point;
       _birdGpsAnchor = point;
