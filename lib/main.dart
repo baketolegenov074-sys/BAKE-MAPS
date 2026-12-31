@@ -386,6 +386,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   bool _isNight = false;
   String _themeMode = 'auto';
   Timer? _autoThemeTimer;
+  double? _autoThemeScheduledLatitude;
+  double? _autoThemeScheduledLongitude;
   String? _dayStyleString;
   final TextEditingController _searchController = TextEditingController();
   Timer? _addressSearchDebounce;
@@ -699,7 +701,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _lastStableMovementHeading = position.heading;
     }
     setState(() => _currentPosition = position);
-    _refreshAutomaticTheme(position);
+    _scheduleAutomaticTheme(position);
     unawaited(_refreshSpeedIndicators(position));
     if (!_hasCenteredOnLocation && _mapLoaded) {
       _hasCenteredOnLocation = true;
@@ -3116,13 +3118,81 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final shouldBeNight = _isNightAtCoordinates(
       location.latitude, location.longitude, DateTime.now(),
     );
-    if (shouldBeNight == _isNight) return;
-    setState(() {
-      _isNight = shouldBeNight;
-      _styleString = shouldBeNight
-          ? _buildNightStyle(_dayStyleString!)
-          : _dayStyleString!;
-      _mapLoaded = false;
+    if (shouldBeNight != _isNight) {
+      setState(() {
+        _isNight = shouldBeNight;
+        _styleString = shouldBeNight
+            ? _buildNightStyle(_dayStyleString!)
+            : _dayStyleString!;
+        _mapLoaded = false;
+      });
+    }
+  }
+
+  DateTime? _findNextSolarTransition(double latitude, double longitude) {
+    final now = DateTime.now();
+    var previousTime = now;
+    var previousNight = _isNightAtCoordinates(latitude, longitude, previousTime);
+    // Search in five-minute steps, then refine the crossing to about one second.
+    for (var minute = 5; minute <= 48 * 60; minute += 5) {
+      final candidate = now.add(Duration(minutes: minute));
+      final candidateNight = _isNightAtCoordinates(latitude, longitude, candidate);
+      if (candidateNight != previousNight) {
+        var low = previousTime;
+        var high = candidate;
+        for (var i = 0; i < 20; i++) {
+          final middle = low.add(Duration(
+            milliseconds: high.difference(low).inMilliseconds ~/ 2,
+          ));
+          if (_isNightAtCoordinates(latitude, longitude, middle) == previousNight) {
+            low = middle;
+          } else {
+            high = middle;
+          }
+        }
+        return high;
+      }
+      previousTime = candidate;
+      previousNight = candidateNight;
+    }
+    return null;
+  }
+
+  void _scheduleAutomaticTheme([Position? position, bool force = false]) {
+    if (_themeMode != 'auto' || _dayStyleString == null) {
+      _autoThemeTimer?.cancel();
+      _autoThemeTimer = null;
+      _autoThemeScheduledLatitude = null;
+      _autoThemeScheduledLongitude = null;
+      return;
+    }
+    final location = position ?? _currentPosition;
+    if (location == null) return;
+
+    final oldLat = _autoThemeScheduledLatitude;
+    final oldLon = _autoThemeScheduledLongitude;
+    if (!force && _autoThemeTimer?.isActive == true && oldLat != null && oldLon != null &&
+        Geolocator.distanceBetween(oldLat, oldLon, location.latitude, location.longitude) < 5000) {
+      return;
+    }
+
+    _autoThemeTimer?.cancel();
+    _refreshAutomaticTheme(location);
+    final transition = _findNextSolarTransition(
+      location.latitude, location.longitude,
+    );
+    _autoThemeScheduledLatitude = location.latitude;
+    _autoThemeScheduledLongitude = location.longitude;
+    final delay = transition == null
+        ? const Duration(hours: 12)
+        : transition.difference(DateTime.now()) + const Duration(seconds: 2);
+    _autoThemeTimer = Timer(delay.isNegative ? Duration.zero : delay, () {
+      _autoThemeTimer = null;
+      _autoThemeScheduledLatitude = null;
+      _autoThemeScheduledLongitude = null;
+      if (!mounted || _themeMode != 'auto') return;
+      _refreshAutomaticTheme();
+      _scheduleAutomaticTheme(force: true);
     });
   }
 
@@ -3147,6 +3217,14 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _styleString = night ? _buildNightStyle(_dayStyleString!) : _dayStyleString!;
       _mapLoaded = false;
     });
+    if (mode == 'auto') {
+      _scheduleAutomaticTheme(force: true);
+    } else {
+      _autoThemeTimer?.cancel();
+      _autoThemeTimer = null;
+      _autoThemeScheduledLatitude = null;
+      _autoThemeScheduledLongitude = null;
+    }
   }
 
   void _clearAddressSearch() {
@@ -3444,6 +3522,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       unawaited(_persistActiveNavigation(force: true));
     }
     if (state == AppLifecycleState.resumed) {
+      _scheduleAutomaticTheme(force: true);
       unawaited(_reloadSharedMapAfterResume());
       if (_isNavigating) unawaited(_resumeNavigationAfterAppSwitch());
     }
@@ -3497,7 +3576,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     WidgetsBinding.instance.addObserver(this);
     unawaited(_setNavigationScreenOn(true));
     _loadLocalMapIfPresent();
-    _autoThemeTimer = Timer.periodic(const Duration(minutes: 1), (_) => _refreshAutomaticTheme());
     unawaited(_loadGeocoderGeoJson());
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       // Initialize the offline graph before the first GPS fix is processed.
