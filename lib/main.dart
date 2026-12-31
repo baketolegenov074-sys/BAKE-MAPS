@@ -442,6 +442,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   double _distanceToNextManeuver = 0;
   double _navigationBearing = 0;
   double _cameraBearing = 0;
+  int? _lastCameraBearingUpdateMs;
   LatLng? _lastMarkerPoint;
   bool _hasRoadLockedBirdPosition = false;
   bool _birdStyleReady = false;
@@ -1029,11 +1030,21 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       final zoom = _isNavigating
           ? (baseZoom + turnZoom).clamp(0.0, 17.8).toDouble()
           : _currentZoom;
-      final cameraTargetBearing = !_isNavigating
-          ? bearing
-          : (_lastRouteMatchDistanceMeters <= 40.0 ? _navigationBearing : bearing);
+      // During navigation keep the camera on the route heading. A missed
+      // GPS-to-route match must not switch the whole map to noisy GPS bearing.
+      final cameraTargetBearing = _isNavigating ? _navigationBearing : bearing;
       final bearingDelta = ((cameraTargetBearing - _cameraBearing + 540.0) % 360.0) - 180.0;
-      _cameraBearing = (_cameraBearing + bearingDelta * 0.75 + 360.0) % 360.0;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final elapsedMs = _lastCameraBearingUpdateMs == null
+          ? 100
+          : (nowMs - _lastCameraBearingUpdateMs!).clamp(1, 250);
+      _lastCameraBearingUpdateMs = nowMs;
+      // Limit camera rotation speed to avoid visible lateral sweeping while
+      // preserving real route turns and leaving GPS/bird matching untouched.
+      final maxBearingStep = 120.0 * elapsedMs / 1000.0;
+      final smoothedBearingStep = bearingDelta * 0.35;
+      final bearingStep = smoothedBearingStep.clamp(-maxBearingStep, maxBearingStep);
+      _cameraBearing = (_cameraBearing + bearingStep + 360.0) % 360.0;
       final tilt = _isNavigating ? 45.0 : 0.0;
       _cameraFollowInProgress = true;
       try {
