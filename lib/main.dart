@@ -1136,24 +1136,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final rawPoint = LatLng(position.latitude, position.longitude);
     var point = forcedPoint ?? (_isNavigating ? _snapPositionToActiveRoute(position) : rawPoint);
     var snappedToRoadGraph = false;
-    final firstIdleFix = !_isNavigating && forcedPoint == null && _lastMarkerPoint == null;
-    if (firstIdleFix) {
-      // Show the vehicle immediately from the first GPS fix. Road-graph
-      // matching runs afterwards and refines this already-visible position.
-      await _ensureNavigationBirdLayer();
-      if (!_birdStyleReady) return;
-      await controller.setGeoJsonSource('bake-navigation-bird-source', {
-        'type': 'Feature',
-        'properties': {'bearing': _navigationBearing},
-        'geometry': {'type': 'Point', 'coordinates': [rawPoint.longitude, rawPoint.latitude]},
-      });
-      _lastMarkerPoint = rawPoint;
-      _birdGpsAnchor = rawPoint;
-    }
     if (!_isNavigating && forcedPoint == null) {
       final now = _birdNowMs();
       final shouldSnapToRoad = _isGraphReady &&
-          (firstIdleFix || now - _lastIdleRoadSnapAtMs >= 1000);
+          (_lastMarkerPoint == null || now - _lastIdleRoadSnapAtMs >= 1000);
       if (shouldSnapToRoad) _lastIdleRoadSnapAtMs = now;
       if (shouldSnapToRoad) {
         try {
@@ -1176,28 +1162,35 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           final bearing = (snap?['bearing'] as num?)?.toDouble();
           if (latitude != null && longitude != null && distance != null &&
               distance.isFinite && distance <= 40.0) {
-            point = LatLng(latitude, longitude);
-            snappedToRoadGraph = true;
-            if (bearing != null && bearing.isFinite) _navigationBearing = bearing;
+            final candidate = LatLng(latitude, longitude);
+            final previousRoadPoint = _lastMarkerPoint;
+            final candidateJump = previousRoadPoint == null ? 0.0 :
+                Geolocator.distanceBetween(
+                  previousRoadPoint.latitude, previousRoadPoint.longitude,
+                  candidate.latitude, candidate.longitude,
+                );
+            // Reject road-to-road flicker while stationary or crawling. A
+            // genuine drive can advance to the next road segment normally.
+            final movingForRoadLock = position.speed.isFinite && position.speed >= 2.0;
+            if (previousRoadPoint == null || movingForRoadLock || candidateJump <= 12.0) {
+              point = candidate;
+              snappedToRoadGraph = true;
+              if (bearing != null && bearing.isFinite) _navigationBearing = bearing;
+            }
           }
         } catch (_) {}
       }
-      // GPS remains visible and follows the vehicle even before the graph
-      // is ready or when a particular fix cannot be snapped to a road.
-      if (!snappedToRoadGraph) point = rawPoint;
-    }
-
-    final previous = _previousGpsPoint;
-    if (!_isNavigating && !snappedToRoadGraph) {
-      if (position.speed > 0.8 && position.heading.isFinite &&
-          position.heading >= 0 && position.heading < 360) {
-        _navigationBearing = position.heading;
-      } else if (previous != null &&
-          Geolocator.distanceBetween(previous.latitude, previous.longitude,
-              rawPoint.latitude, rawPoint.longitude) > 2) {
-        _navigationBearing = _bearingBetween(previous, rawPoint);
+      // Keep the last road-locked coordinate during weak GPS fixes. Never
+      // fall back to raw GPS, which makes the bird jump between nearby roads.
+      if (!snappedToRoadGraph) {
+        final lastRoadPoint = _lastMarkerPoint;
+        if (lastRoadPoint == null) return;
+        point = lastRoadPoint;
       }
     }
+
+    // In idle mode, heading is taken only from a successful road snap.
+    // GPS compass jitter must not rotate the bird while the vehicle is stopped.
     _previousGpsPoint = rawPoint;
 
     if (_isNavigating && forcedPoint == null && _lastMarkerPoint != null) {
@@ -2543,14 +2536,12 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final speed = position.speed.isFinite ? position.speed : 0.0;
     // GPS jitter at a standstill must not keep moving the map camera:
     // MapLibre then repeatedly recalculates street and house-number labels.
-    final targetBearing = _navigationBearing;
-    final bearingDelta = ((targetBearing - _cameraBearing + 540.0) % 360.0) - 180.0;
-    final shouldMove = movedMeters.isFinite && movedMeters >= 5.0 && speed >= 0.8;
-    final shouldRotate = speed >= 0.8 && bearingDelta.abs() >= 4.0;
-    if ((!shouldMove && !shouldRotate) || now - _lastIdleCameraUpdateMs < 1200) return;
+    // Keep the idle map north-up. GPS heading/compass fluctuations must
+    // never spin the map while stationary; only follow real road movement.
+    final shouldMove = movedMeters.isFinite && movedMeters >= 5.0 && speed >= 1.5;
+    if (!shouldMove || now - _lastIdleCameraUpdateMs < 1200) return;
     _lastIdleCameraTarget = target;
     _lastIdleCameraUpdateMs = now;
-    _cameraBearing = (_cameraBearing + bearingDelta * 0.75 + 360.0) % 360.0;
     _cameraFollowInProgress = true;
     try {
       await controller.animateCamera(CameraUpdate.newCameraPosition(CameraPosition(
