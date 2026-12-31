@@ -408,7 +408,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   double _distanceToNextManeuver = 0;
   double _navigationBearing = 0;
   double _cameraBearing = 0;
-  LatLng? _previousGpsPoint;
   LatLng? _lastMarkerPoint;
   bool _birdStyleReady = false;
   bool _birdFrameLoopActive = false;
@@ -1194,7 +1193,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
     // In idle mode, heading is taken only from a successful road snap.
     // GPS compass jitter must not rotate the bird while the vehicle is stopped.
-    _previousGpsPoint = rawPoint;
 
     if (_isNavigating && forcedPoint == null && _lastMarkerPoint != null) {
       // A live GPS fix only resets the prediction anchor; it must not teleport
