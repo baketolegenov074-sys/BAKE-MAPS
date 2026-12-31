@@ -3192,7 +3192,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _autoThemeScheduledLongitude = null;
       if (!mounted || _themeMode != 'auto') return;
       _refreshAutomaticTheme();
-      _scheduleAutomaticTheme(force: true);
+      _scheduleAutomaticTheme(null, true);
     });
   }
 
@@ -3218,7 +3218,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _mapLoaded = false;
     });
     if (mode == 'auto') {
-      _scheduleAutomaticTheme(force: true);
+      _scheduleAutomaticTheme(null, true);
     } else {
       _autoThemeTimer?.cancel();
       _autoThemeTimer = null;
@@ -3522,7 +3522,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       unawaited(_persistActiveNavigation(force: true));
     }
     if (state == AppLifecycleState.resumed) {
-      _scheduleAutomaticTheme(force: true);
+      _scheduleAutomaticTheme(null, true);
       unawaited(_reloadSharedMapAfterResume());
       if (_isNavigating) unawaited(_resumeNavigationAfterAppSwitch());
     }
