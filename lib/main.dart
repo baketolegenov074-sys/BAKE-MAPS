@@ -208,6 +208,36 @@ String _buildLocalMapStyle(Map<String, dynamic> input) {
   }
 
 
+bool _isNightAtCoordinates(double latitude, double longitude, DateTime localTime) {
+  // NOAA solar-position approximation. UTC is used so the phone's local
+  // timezone and daylight-saving settings do not distort solar time.
+  final utc = localTime.toUtc();
+  final dayOfYear = utc.difference(DateTime.utc(utc.year, 1, 1)).inDays + 1;
+  final hour = utc.hour + utc.minute / 60 + utc.second / 3600;
+  final gamma = 2 * math.pi / 365 * (dayOfYear - 1 + (hour - 12) / 24);
+  final equationOfTime = 229.18 *
+      (0.000075 + 0.001868 * math.cos(gamma) -
+          0.032077 * math.sin(gamma) -
+          0.014615 * math.cos(2 * gamma) -
+          0.040849 * math.sin(2 * gamma));
+  final declination = 0.006918 -
+      0.399912 * math.cos(gamma) +
+      0.070257 * math.sin(gamma) -
+      0.006758 * math.cos(2 * gamma) +
+      0.000907 * math.sin(2 * gamma) -
+      0.002697 * math.cos(3 * gamma) +
+      0.00148 * math.sin(3 * gamma);
+  final solarMinutes = utc.hour * 60 + utc.minute + utc.second / 60 +
+      equationOfTime + 4 * longitude;
+  final hourAngle = (solarMinutes / 4 - 180) * math.pi / 180;
+  final latitudeRadians = latitude * math.pi / 180;
+  final cosineZenith = math.sin(latitudeRadians) * math.sin(declination) +
+      math.cos(latitudeRadians) * math.cos(declination) * math.cos(hourAngle);
+  final elevation = math.asin(cosineZenith.clamp(-1.0, 1.0)) * 180 / math.pi;
+  // -0.833° accounts approximately for the sun's apparent radius/refraction.
+  return elevation < -0.833;
+}
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const BakeMapsApp());
@@ -354,6 +384,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   bool _isGraphReady = false;
   bool _hasLocalMap = false;
   bool _isNight = false;
+  String _themeMode = 'auto';
+  Timer? _autoThemeTimer;
   String? _dayStyleString;
   final TextEditingController _searchController = TextEditingController();
   Timer? _addressSearchDebounce;
@@ -667,6 +699,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _lastStableMovementHeading = position.heading;
     }
     setState(() => _currentPosition = position);
+    _refreshAutomaticTheme(position);
     unawaited(_refreshSpeedIndicators(position));
     if (!_hasCenteredOnLocation && _mapLoaded) {
       _hasCenteredOnLocation = true;
@@ -2914,6 +2947,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _hasLocalMap = true;
       _mapLoaded = false;
     });
+    _refreshAutomaticTheme();
   }
 
   Future<void> _initializeOfflineGeocoderStatus() async {
@@ -3045,7 +3079,69 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     }
   }
 
-  void _toggleTheme() { if (!_hasLocalMap || _dayStyleString == null) { _showMessage('Сначала подключите карту BAKE MAPS.'); return; } if (_isNight) { setState(() { _isNight=false; _styleString=_dayStyleString!; _mapLoaded=false; }); return; } final style=jsonDecode(_styleString) as Map<String,dynamic>; for (final item in style['layers'] as List<dynamic>) { final layer=item as Map<String,dynamic>; final p=layer['paint']; if (p is! Map<String,dynamic>) continue; final id=layer['id']; if (id=='background') p['background-color']='#171B20'; if (id=='landcover'||id=='landuse') p['fill-color']='#293036'; if (id=='water') p['fill-color']='#172E3A'; if (id=='building') p['fill-color']='#343A40'; if (id=='roads-casing') p['line-color']='#343A40'; if (id=='roads') p['line-color']=['match',['get','class'],'motorway','#D69A45','trunk','#D19A50','primary','#C98D43','secondary','#B98142','tertiary','#A87943','minor','#8D765A','service','#77736B','#77736B']; if (id=='water-labels'||id=='road-labels'||id=='place-labels'||id=='house-numbers') { p['text-color']='#F4F1E8'; p['text-halo-color']='#252B30'; } } setState(() { _isNight=true; _styleString=jsonEncode(style); _mapLoaded=false; }); }
+  String _buildNightStyle(String dayStyle) {
+    final style = jsonDecode(dayStyle) as Map<String, dynamic>;
+    for (final item in style['layers'] as List<dynamic>) {
+      final layer = item as Map<String, dynamic>;
+      final paint = layer['paint'];
+      if (paint is! Map<String, dynamic>) continue;
+      final id = layer['id'];
+      if (id == 'background') paint['background-color'] = '#171B20';
+      if (id == 'landcover' || id == 'landuse') paint['fill-color'] = '#293036';
+      if (id == 'water') paint['fill-color'] = '#172E3A';
+      if (id == 'building') paint['fill-color'] = '#343A40';
+      if (id == 'roads-casing') paint['line-color'] = '#343A40';
+      if (id == 'roads') {
+        paint['line-color'] = [
+          'match', ['get', 'class'],
+          'motorway', '#D69A45', 'trunk', '#D19A50',
+          'primary', '#C98D43', 'secondary', '#B98142',
+          'tertiary', '#A87943', 'minor', '#8D765A',
+          'service', '#77736B', '#77736B'
+        ];
+      }
+      if (id == 'water-labels' || id == 'road-labels' ||
+          id == 'place-labels' || id == 'house-numbers') {
+        paint['text-color'] = '#F4F1E8';
+        paint['text-halo-color'] = '#252B30';
+      }
+    }
+    return jsonEncode(style);
+  }
+
+  void _refreshAutomaticTheme([Position? position]) {
+    if (_themeMode != 'auto' || _dayStyleString == null) return;
+    final location = position ?? _currentPosition;
+    if (location == null) return;
+    final shouldBeNight = _isNightAtCoordinates(
+      location.latitude, location.longitude, DateTime.now(),
+    );
+    if (shouldBeNight == _isNight) return;
+    setState(() {
+      _isNight = shouldBeNight;
+      _styleString = shouldBeNight
+          ? _buildNightStyle(_dayStyleString!)
+          : _dayStyleString!;
+      _mapLoaded = false;
+    });
+  }
+
+  void _setThemeMode(String mode) {
+    if (!_hasLocalMap || _dayStyleString == null) {
+      _showMessage('Сначала подключите карту BAKE MAPS.');
+      return;
+    }
+    final position = _currentPosition;
+    final night = mode == 'night' ||
+        (mode == 'auto' && position != null &&
+            _isNightAtCoordinates(position.latitude, position.longitude, DateTime.now()));
+    setState(() {
+      _themeMode = mode;
+      _isNight = night;
+      _styleString = night ? _buildNightStyle(_dayStyleString!) : _dayStyleString!;
+      _mapLoaded = false;
+    });
+  }
 
   void _clearAddressSearch() {
     _addressSearchDebounce?.cancel();
@@ -3101,10 +3197,27 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
                 await _importMap();
               },
             )),
-            Card(child: ListTile(
-              leading: Icon(_isNight ? Icons.light_mode : Icons.dark_mode, color: const Color(0xFFF2C94C)),
-              title: Text(_isNight ? 'Дневная тема' : 'Ночная тема'),
-              onTap: () { Navigator.of(screenContext).pop(); _toggleTheme(); },
+            Card(child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.brightness_auto, color: Color(0xFFF2C94C)),
+                  title: const Text('Авто: день / ночь'),
+                  trailing: _themeMode == 'auto' ? const Icon(Icons.check) : null,
+                  onTap: () { Navigator.of(screenContext).pop(); _setThemeMode('auto'); },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.light_mode, color: Color(0xFFF2C94C)),
+                  title: const Text('Дневная тема'),
+                  trailing: _themeMode == 'day' ? const Icon(Icons.check) : null,
+                  onTap: () { Navigator.of(screenContext).pop(); _setThemeMode('day'); },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.dark_mode, color: Color(0xFFF2C94C)),
+                  title: const Text('Ночная тема'),
+                  trailing: _themeMode == 'night' ? const Icon(Icons.check) : null,
+                  onTap: () { Navigator.of(screenContext).pop(); _setThemeMode('night'); },
+                ),
+              ],
             )),
             Card(child: ListTile(
               leading: const Icon(Icons.public, color: Color(0xFFF2C94C)),
@@ -3361,6 +3474,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   void dispose() {
     unawaited(_setNavigationScreenOn(false));
     _cameraFollowHoldTimer?.cancel();
+    _autoThemeTimer?.cancel();
     _stopBirdFrameLoop();
     _stopBirdMotionFusion();
     if (_isNavigating) unawaited(_persistActiveNavigation(force: true));
@@ -3377,6 +3491,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     WidgetsBinding.instance.addObserver(this);
     unawaited(_setNavigationScreenOn(true));
     _loadLocalMapIfPresent();
+    _autoThemeTimer = Timer.periodic(const Duration(minutes: 1), (_) => _refreshAutomaticTheme());
     unawaited(_loadGeocoderGeoJson());
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       // Initialize the offline graph before the first GPS fix is processed.
