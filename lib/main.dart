@@ -967,7 +967,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (controller == null || !_mapLoaded || _cameraFollowPaused || _birdCameraUpdateInProgress) return;
     _birdCameraUpdateInProgress = true;
     try {
-      await _setBirdViewportPadding(true);
+      await _setBirdViewportPadding(_isNavigating);
       final speedKmh = speed.isFinite ? (speed * 3.6).clamp(0.0, 250.0) : 0.0;
       // Zoom follows speed across city and highway ranges:
       // 17.8 at low speed, 15.7 at 60 km/h, 14.7 at 100 km/h.
@@ -984,13 +984,15 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       final turnZoom = approachingTurn && turnDistance > 0 && turnDistance < 600
           ? 0.9 * turnProgress * slowForTurn
           : 0.0;
-      final zoom = (baseZoom + turnZoom).clamp(0.0, 17.8).toDouble();
-      final cameraTargetBearing = _lastRouteMatchDistanceMeters <= 40.0
-          ? _navigationBearing
-          : bearing;
+      final zoom = _isNavigating
+          ? (baseZoom + turnZoom).clamp(0.0, 17.8).toDouble()
+          : _currentZoom;
+      final cameraTargetBearing = !_isNavigating
+          ? bearing
+          : (_lastRouteMatchDistanceMeters <= 40.0 ? _navigationBearing : bearing);
       final bearingDelta = ((cameraTargetBearing - _cameraBearing + 540.0) % 360.0) - 180.0;
       _cameraBearing = (_cameraBearing + bearingDelta * 0.75 + 360.0) % 360.0;
-      const tilt = 45.0;
+      final tilt = _isNavigating ? 45.0 : 0.0;
       _cameraFollowInProgress = true;
       try {
       // Move the camera to the exact same predicted point as the bird.
@@ -1169,6 +1171,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
               distance.isFinite && distance <= 40.0) {
             final candidate = LatLng(latitude, longitude);
             final previousRoadPoint = _lastMarkerPoint;
+            final hadRoadLock = _hasRoadLockedBirdPosition;
             final candidateJump = previousRoadPoint == null ? 0.0 :
                 Geolocator.distanceBetween(
                   previousRoadPoint.latitude, previousRoadPoint.longitude,
@@ -1181,7 +1184,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
               point = candidate;
               snappedToRoadGraph = true;
               _hasRoadLockedBirdPosition = true;
-              if ((previousRoadPoint == null || movingForRoadLock) &&
+              if ((!hadRoadLock || movingForRoadLock) &&
                   bearing != null && bearing.isFinite) {
                 _navigationBearing = bearing;
               }
@@ -1229,6 +1232,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _birdGpsAnchor = point;
       _birdLastFixElapsedMs = _birdNowMs();
       _birdRouteSegmentIndex = 0;
+      if (!_isNavigating && forcedPoint == null && snappedToRoadGraph &&
+          !_cameraFollowPaused) {
+        unawaited(_followBirdCamera(point, _navigationBearing, 0));
+      }
       return;
     }
 
