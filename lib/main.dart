@@ -3142,7 +3142,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   Future<File> _activeNavigationStateFile() async {
     final directory = await getApplicationSupportDirectory();
-    return File('\${directory.path}/bake_active_navigation.json');
+    return File('${directory.path}/bake_active_navigation.json');
   }
 
   List<double> _navigationCoordinate(LatLng point) =>
@@ -3191,7 +3191,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final operation = _navigationPersistenceQueue.then((_) async {
       try {
         final file = await _activeNavigationStateFile();
-        final temporary = File('\${file.path}.tmp');
+        final temporary = File('${file.path}.tmp');
         await temporary.writeAsString(encoded, flush: true);
         await temporary.rename(file.path);
       } catch (error) {
@@ -3208,7 +3208,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       try {
         final file = await _activeNavigationStateFile();
         if (await file.exists()) await file.delete();
-        final temporary = File('\${file.path}.tmp');
+        final temporary = File('${file.path}.tmp');
         if (await temporary.exists()) await temporary.delete();
       } catch (error) {
         debugPrint('BAKE MAPS active navigation cleanup failed: $error');
