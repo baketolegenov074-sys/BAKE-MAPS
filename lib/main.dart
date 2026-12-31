@@ -381,6 +381,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   bool _cameraFollowInProgress = false;
   LatLng? _lastIdleCameraTarget;
   int _lastIdleCameraUpdateMs = 0;
+  int _lastIdleRoadSnapAtMs = 0;
+  int _lastAccuracyCircleUpdateMs = 0;
   bool _isGettingLocation = false;
   LatLng? _selectedPoint;
   String _selectedAddress = '';
@@ -563,13 +565,17 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   Future<void> _refreshSpeedIndicators(Position position) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (_speedLookupInProgress || now - _lastSpeedLookupAtMs < 700) return;
+    if (_speedLookupInProgress || now - _lastSpeedLookupAtMs < 2000) return;
     _speedLookupInProgress = true;
     _lastSpeedLookupAtMs = now;
     try {
       final actualSpeed = position.speed.isFinite
           ? (position.speed * 3.6).round().clamp(0, 250).toInt()
           : 0;
+      if (!_isGraphReady) {
+        if (mounted) setState(() => _displaySpeedKmh = actualSpeed);
+        return;
+      }
       final snap = await _routerChannel.invokeMapMethod<String, dynamic>(
         'snapToRoad',
         {
@@ -678,9 +684,12 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (controller == null || !_mapLoaded) return;
     final metersPerPixel = position == null ? 1.0 : 156543.03392 * math.cos(position.latitude * math.pi / 180) / math.pow(2, _currentZoom);
     final accuracyPixels = position == null ? 0.0 : (position.accuracy / metersPerPixel).clamp(12.0, 140.0).toDouble();
-    try {
-      await controller.clearCircles();
-      final circles = <CircleOptions>[];
+    final now = _birdNowMs();
+    if (now - _lastAccuracyCircleUpdateMs >= 1500) {
+      _lastAccuracyCircleUpdateMs = now;
+      try {
+        await controller.clearCircles();
+        final circles = <CircleOptions>[];
       if (position != null) {
         circles.add(CircleOptions(
           geometry: LatLng(position.latitude, position.longitude),
@@ -695,9 +704,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           circleOpacity: 1, circleStrokeColor: '#11151B', circleStrokeWidth: 3,
         ));
       }
-      if (circles.isNotEmpty) await controller.addCircles(circles);
-      if (position != null) await _updateNavigationMarker(position);
-    } catch (_) {}
+        if (circles.isNotEmpty) await controller.addCircles(circles);
+      } catch (_) {}
+    }
+    if (position != null) await _updateNavigationMarker(position);
   }
 
   double _bearingBetween(LatLng from, LatLng to) {
@@ -1101,8 +1111,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       await controller.addSymbolLayer(
         'bake-navigation-bird-source', 'bake-navigation-bird-layer',
         const SymbolLayerProperties(
-          iconImage: 'bake_navigation_arrow', iconSize: 1.90, iconRotate: 0,
-          iconRotationAlignment: 'viewport', iconPitchAlignment: 'viewport',
+          iconImage: 'bake_navigation_arrow', iconSize: 1.90,
+          iconRotate: ['get', 'bearing'],
+          iconRotationAlignment: 'map', iconPitchAlignment: 'viewport',
           iconAnchor: 'center', iconAllowOverlap: true, iconIgnorePlacement: true,
         ),
       );
@@ -1124,13 +1135,16 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     var point = forcedPoint ?? (_isNavigating ? _snapPositionToActiveRoute(position) : rawPoint);
     var snappedToRoadGraph = false;
     if (!_isNavigating && forcedPoint == null) {
-      try {
-        // Load the offline road graph before attempting the idle GPS road lock.
-        if (!_isGraphReady) {
-          final status = await _routerChannel.invokeMapMethod<String, dynamic>('initRouter');
-          _isGraphReady = status?['ready'] == true;
-        }
-        if (_isGraphReady) {
+      final now = _birdNowMs();
+      final shouldSnapToRoad = _isGraphReady &&
+          (_lastMarkerPoint == null || now - _lastIdleRoadSnapAtMs >= 1000);
+      if (shouldSnapToRoad) _lastIdleRoadSnapAtMs = now;
+      if (_isGraphReady && !shouldSnapToRoad && _lastMarkerPoint != null) {
+        point = _lastMarkerPoint!;
+        snappedToRoadGraph = true;
+      }
+      if (shouldSnapToRoad) {
+        try {
           final movingHeading = position.speed >= 0.8 &&
               position.heading.isFinite && position.heading >= 0 && position.heading <= 360;
           final snap = await _routerChannel.invokeMapMethod<String, dynamic>(
@@ -1154,8 +1168,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
             snappedToRoadGraph = true;
             if (bearing != null && bearing.isFinite) _navigationBearing = bearing;
           }
-        }
-      } catch (_) {}
+        } catch (_) {}
+      }
       // Never display the raw parking GPS as the vehicle position. If the
       // current fix cannot be matched, retain the last road-locked position.
       if (!snappedToRoadGraph) {
@@ -1170,7 +1184,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
     final previous = _previousGpsPoint;
     if (!_isNavigating && !snappedToRoadGraph) {
-      if (position.speed > 0.8 && position.heading.isFinite) {
+      if (position.speed > 0.8 && position.heading.isFinite &&
+          position.heading >= 0 && position.heading < 360) {
         _navigationBearing = position.heading;
       } else if (previous != null &&
           Geolocator.distanceBetween(previous.latitude, previous.longitude,
@@ -2527,10 +2542,18 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         now - _lastIdleCameraUpdateMs < 1200) return;
     _lastIdleCameraTarget = target;
     _lastIdleCameraUpdateMs = now;
+    final targetBearing = _navigationBearing;
+    final bearingDelta = ((targetBearing - _cameraBearing + 540.0) % 360.0) - 180.0;
+    final shouldMove = movedMeters.isFinite && movedMeters >= 5.0 && speed >= 0.8;
+    final shouldRotate = speed >= 0.8 && bearingDelta.abs() >= 4.0;
+    if ((!shouldMove && !shouldRotate) || now - _lastIdleCameraUpdateMs < 1200) return;
+    _lastIdleCameraTarget = target;
+    _lastIdleCameraUpdateMs = now;
+    _cameraBearing = (_cameraBearing + bearingDelta * 0.75 + 360.0) % 360.0;
     _cameraFollowInProgress = true;
     try {
       await controller.animateCamera(CameraUpdate.newCameraPosition(CameraPosition(
-        target: target, zoom: _currentZoom, bearing: 0, tilt: 0,
+        target: target, zoom: _currentZoom, bearing: _cameraBearing, tilt: 0,
       )), duration: const Duration(milliseconds: 300));
     } finally { _cameraFollowInProgress = false; }
   }
@@ -2632,10 +2655,19 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   Future<void> _onStyleLoaded() async {
     _birdStyleReady = false;
     _birdViewportPaddingApplied = false;
-    await _registerMapObjectImages();
+    try {
+      await _registerMapObjectImages();
+    } catch (error) {
+      debugPrint('BAKE MAPS style image registration failed: $error');
+    } finally {
+      if (mounted) setState(() => _mapLoaded = true);
+    }
     if (mounted) {
-      setState(() => _mapLoaded = true);
-      await _ensureNavigationBirdLayer();
+      try {
+        await _ensureNavigationBirdLayer();
+      } catch (error) {
+        debugPrint('BAKE MAPS bird layer setup failed: $error');
+      }
       final position = _currentPosition;
       if (position != null && !_hasCenteredOnLocation && !_isNavigating && _routePoints.length < 2) {
         _hasCenteredOnLocation = true;
