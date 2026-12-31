@@ -185,10 +185,12 @@ class MainActivity : FlutterActivity() {
                             check(compactRouter.isReady()) { "Граф дорог не загружен" }
                             val startBearing = call.argument<Double>("startBearing")?.toFloat()
                             val startSpeedKmh = call.argument<Double>("startSpeedKmh")?.toFloat() ?: 0f
+                            val preserveStartHeading = call.argument<Boolean>("preserveStartHeading") ?: false
                             val route = compactRouter.calculate(
                                 startLat, startLon, endLat, endLon,
                                 startBearing = startBearing,
-                                startSpeedKmh = startSpeedKmh
+                                startSpeedKmh = startSpeedKmh,
+                                preserveStartHeading = preserveStartHeading
                             )
                             mapOf(
                                 "points" to route.coordinates.map { listOf(it.first, it.second) },

@@ -128,6 +128,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         preferMajorRoads: Boolean = false,
         startBearing: Float? = null,
         startSpeedKmh: Float = 0f,
+        preserveStartHeading: Boolean = false,
         maxVisitedNodes: Int = 2_000_000
     ): Route {
         val data = requireNotNull(mapped) { "Сначала загрузите граф Казахстана" }
@@ -145,6 +146,17 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
             // On low-speed residential/service roads, choose the legal direction
             // that points toward B. The parked vehicle's last heading must not
             // create a false trip to the next junction before the route begins.
+            preserveStartHeading && nearestOriginSnap != null &&
+                reverseOriginSnap != null && routeBearing != null -> {
+                // During off-route recalculation, keep the direction the vehicle
+                // is actually moving in, even on residential/service streets.
+                snapToRoad(
+                    startLat, startLon, 60.0,
+                    bearing = routeBearing,
+                    currentSpeedKmh = maxOf(startSpeedKmh, 30f),
+                    enforceDirection = true
+                ) ?: nearestOriginSnap
+            }
             nearestOriginSnap != null && reverseOriginSnap != null && nearestOriginSnap.speedKmh <= 40 -> {
                 val destinationBearing = bearingBetween(startLat, startLon, endLat, endLon)
                 fun angularDifference(a: Double, b: Double): Double =

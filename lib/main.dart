@@ -2377,6 +2377,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           'startBearing': origin.speed >= 0.8 && origin.heading.isFinite && origin.heading >= 0 && origin.heading < 360
               ? origin.heading : _lastStableMovementHeading,
           'startSpeedKmh': (origin.speed * 3.6).clamp(0.0, 250.0),
+          'preserveStartHeading': reroute,
         },
       );
       if (!mounted || requestId != _routeRequestId || _selectedPoint == null) return;
@@ -2586,10 +2587,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _distanceToNextManeuver = distance;
     });
     unawaited(_persistActiveNavigation());
-    if (nearestDistance > 65 && position.speed > 1.5) {
+    if (nearestDistance > 20.0 && position.speed > 1.5) {
       final now = DateTime.now();
       final last = _lastRerouteAt;
-      if (!_isBuildingRoute && (last == null || now.difference(last).inSeconds >= 20)) {
+      if (!_isBuildingRoute && (last == null || now.difference(last).inSeconds >= 3)) {
         _lastRerouteAt = now;
         await _buildRoute(reroute: true);
       }
