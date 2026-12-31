@@ -1140,8 +1140,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         'bake-navigation-bird-source', 'bake-navigation-bird-layer',
         const SymbolLayerProperties(
           iconImage: 'bake_navigation_arrow', iconSize: 1.90,
-          iconRotate: ['get', 'bearing'],
-          iconRotationAlignment: 'map', iconPitchAlignment: 'viewport',
+          // Keep the bird upright on the phone screen; its map point remains
+          // anchored at the exact center of the active route line.
+          iconRotate: 0,
+          iconRotationAlignment: 'viewport', iconPitchAlignment: 'viewport',
           iconAnchor: 'center', iconAllowOverlap: true, iconIgnorePlacement: true,
         ),
       );
