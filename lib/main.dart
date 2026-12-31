@@ -948,8 +948,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final wasInProgress = _cameraFollowInProgress;
     _cameraFollowInProgress = true;
     try {
-      // A 20% top inset shifts MapLibre's camera center to 60% of viewport height.
-      await controller.setPadding(top: enabled ? height * 0.20 : 0.0, animated: false);
+      // A 30% top inset anchors the vehicle at 65% of viewport height,
+      // clear of the maneuver panel even when speed zooms out.
+      await controller.setPadding(top: enabled ? height * 0.30 : 0.0, animated: false);
       _birdViewportPaddingApplied = enabled;
     } finally {
       _cameraFollowInProgress = wasInProgress;
@@ -987,9 +988,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       const tilt = 45.0;
       _cameraFollowInProgress = true;
       try {
-      await controller.animateCamera(
+      // Move the camera to the exact same predicted point as the bird.
+        // Animated camera movement lagged behind the 20 Hz marker updates.
+        await controller.moveCamera(
           CameraUpdate.newCameraPosition(CameraPosition(target: point, zoom: zoom, bearing: _cameraBearing, tilt: tilt)),
-          duration: const Duration(milliseconds: 220),
         );
       } finally {
         _cameraFollowInProgress = false;
@@ -1070,7 +1072,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           _remainingRouteDrawInProgress = false;
         }));
       }
-      if (!_cameraFollowPaused && now - _birdLastCameraUpdateMs >= 250) {
+      if (!_cameraFollowPaused && now - _birdLastCameraUpdateMs >= 100) {
         _birdLastCameraUpdateMs = now;
         unawaited(_followBirdCamera(point, _birdBearingTo, _birdSpeedMetersPerSecond));
       }
@@ -3076,8 +3078,16 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     );
   }
 
+  Future<void> _setNavigationScreenOn(bool enabled) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _routerChannel.invokeMethod<void>('setNavigationScreenOn', enabled);
+    } catch (_) {}
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    unawaited(_setNavigationScreenOn(state == AppLifecycleState.resumed));
     if (state == AppLifecycleState.resumed) {
       unawaited(_reloadSharedMapAfterResume());
       if (_isNavigating) unawaited(_resumeNavigationAfterAppSwitch());
@@ -3112,6 +3122,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   @override
   void dispose() {
+    unawaited(_setNavigationScreenOn(false));
     _cameraFollowHoldTimer?.cancel();
     _stopBirdFrameLoop();
     _stopBirdMotionFusion();
@@ -3126,6 +3137,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_setNavigationScreenOn(true));
     _loadLocalMapIfPresent();
     unawaited(_loadGeocoderGeoJson());
     WidgetsBinding.instance.addPostFrameCallback((_) async {
