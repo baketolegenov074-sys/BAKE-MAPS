@@ -190,7 +190,8 @@ class MainActivity : FlutterActivity() {
                                 startLat, startLon, endLat, endLon,
                                 startBearing = startBearing,
                                 startSpeedKmh = startSpeedKmh,
-                                preserveStartHeading = preserveStartHeading
+                                preserveStartHeading = preserveStartHeading,
+                                requireNearbyEndSnap = !packageName.endsWith(".admin")
                             )
                             mapOf(
                                 "points" to route.coordinates.map { listOf(it.first, it.second) },
@@ -220,7 +221,8 @@ class MainActivity : FlutterActivity() {
                             compactRouter.calculateAlternatives(
                                 startLat, startLon, endLat, endLon,
                                 startBearing = startBearing,
-                                startSpeedKmh = startSpeedKmh
+                                startSpeedKmh = startSpeedKmh,
+                                requireNearbyEndSnap = !packageName.endsWith(".admin")
                             )
                         }
                         result.success(mapOf("routes" to routes.map { route ->

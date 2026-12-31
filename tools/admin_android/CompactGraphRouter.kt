@@ -22,6 +22,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         private const val SHYMKENT_CENTER_LAT = 42.3417
         private const val SHYMKENT_CENTER_LON = 69.5901
         private const val SHYMKENT_CITY_RADIUS_METERS = 16500.0
+        private const val DESTINATION_ACCESS_RADIUS_METERS = 500.0
     }
     data class Route(
         val coordinates: List<Pair<Double, Double>>,
@@ -129,6 +130,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         startBearing: Float? = null,
         startSpeedKmh: Float = 0f,
         preserveStartHeading: Boolean = false,
+        requireNearbyEndSnap: Boolean = false,
         maxVisitedNodes: Int = 2_000_000
     ): Route {
         val data = requireNotNull(mapped) { "Сначала загрузите граф Казахстана" }
@@ -176,64 +178,87 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
             }
             else -> nearestOriginSnap
         }
-        // Keep the established vehicle-heading snap on local roads. A straight A-to-B
-        // bearing can point away from the actual approach after bends and cause a
-        // needless trip to the end of a residential street before returning to B.
-        // Use A-to-B only when the heading-based candidate is a major road.
-        val endApproachBearing = bearingBetween(startLat, startLon, endLat, endLon).toFloat()
-        val headingEndSnap = routeBearing?.let {
+        // The standard app finishes at the nearest road edge in the graph near B.
+        // A* verifies that the selected directed edge is reachable from the vehicle.
+        // BAKE ROUTER imports highway=service, including mapped parking aisles and driveways.
+        // ADMIN keeps its established heading-aware endpoint selection.
+        val endSnap = if (requireNearbyEndSnap) {
             snapToRoad(
+                endLat, endLon, DESTINATION_ACCESS_RADIUS_METERS,
+                currentSpeedKmh = 0f,
+                preferredRoadName = endRoadName
+            )
+        } else {
+            // Keep the established vehicle-heading snap on local roads. A straight A-to-B
+            // bearing can point away from the actual approach after bends and cause a
+            // needless trip to the end of a residential street before returning to B.
+            // Use A-to-B only when the heading-based candidate is a major road.
+            val endApproachBearing = bearingBetween(startLat, startLon, endLat, endLon).toFloat()
+            val headingEndSnap = routeBearing?.let {
+                snapToRoad(
+                    endLat, endLon, 180.0,
+                    bearing = it,
+                    currentSpeedKmh = 30f,
+                    preferredRoadName = endRoadName
+                )
+            }
+            val approachEndSnap = snapToRoad(
                 endLat, endLon, 180.0,
-                bearing = it,
+                bearing = endApproachBearing,
                 currentSpeedKmh = 30f,
                 preferredRoadName = endRoadName
             )
-        }
-        val approachEndSnap = snapToRoad(
-            endLat, endLon, 180.0,
-            bearing = endApproachBearing,
-            currentSpeedKmh = 30f,
-            preferredRoadName = endRoadName
-        )
-        val directedEndSnap = if (headingEndSnap != null && headingEndSnap.speedKmh <= 40) {
-            headingEndSnap
-        } else {
-            approachEndSnap ?: headingEndSnap
-        }
-        // On divided major roads, also inspect the nearest carriageway without a heading.
-        // Use the opposite carriageway only when it is itself a major road and at least
-        // 3 m closer to B; A* must reach it through legal graph connections.
-        val nearestMajorEndSnap = if (directedEndSnap != null && directedEndSnap.speedKmh > 40) {
-            snapToRoad(
-                endLat, endLon, 180.0,
-                currentSpeedKmh = 0f,
-                preferredRoadName = endRoadName
-            )
-        } else {
-            null
-        }
-        val endSnap = when {
-            nearestMajorEndSnap != null &&
-                nearestMajorEndSnap.speedKmh > 40 &&
-                nearestMajorEndSnap.distanceMeters + 3.0 < directedEndSnap!!.distanceMeters ->
-                nearestMajorEndSnap
-            else -> directedEndSnap ?: snapToRoad(
-                endLat, endLon, 180.0,
-                currentSpeedKmh = 0f,
-                preferredRoadName = endRoadName
-            )
+            val directedEndSnap = if (headingEndSnap != null && headingEndSnap.speedKmh <= 40) {
+                headingEndSnap
+            } else {
+                approachEndSnap ?: headingEndSnap
+            }
+            // On divided major roads, also inspect the nearest carriageway without a heading.
+            // Use the opposite carriageway only when it is itself a major road and at least
+            // 3 m closer to B; A* must reach it through legal graph connections.
+            val nearestMajorEndSnap = if (directedEndSnap != null && directedEndSnap.speedKmh > 40) {
+                snapToRoad(
+                    endLat, endLon, 180.0,
+                    currentSpeedKmh = 0f,
+                    preferredRoadName = endRoadName
+                )
+            } else {
+                null
+            }
+            when {
+                nearestMajorEndSnap != null &&
+                    nearestMajorEndSnap.speedKmh > 40 &&
+                    nearestMajorEndSnap.distanceMeters + 3.0 < directedEndSnap!!.distanceMeters ->
+                    nearestMajorEndSnap
+                else -> directedEndSnap ?: snapToRoad(
+                    endLat, endLon, 180.0,
+                    currentSpeedKmh = 0f,
+                    preferredRoadName = endRoadName
+                )
+            }
         }
         val start = if (originSnap != null) {
             Candidate(originSnap.toNode, 0.0)
         } else {
-            nearest(data, startLat, startLon).also {
+            nearest(
+                data, startLat, startLon,
+                maxDistanceMeters = if (requireNearbyEndSnap) 60.0 else 25_000.0,
+                cellRadius = if (requireNearbyEndSnap) 1 else 12
+            ).also {
                 check(it.distance <= 60.0) {
                     "Не удалось привязать начало маршрута к дороге рядом с машиной"
                 }
             }
         }
         // Finish at the start-node of the directed edge; append its exact projected point below.
-        val end = if (endSnap != null) Candidate(endSnap.fromNode, 0.0) else nearest(data, endLat, endLon)
+        val end = if (endSnap != null) {
+            Candidate(endSnap.fromNode, 0.0)
+        } else {
+            check(!requireNearbyEndSnap) {
+                "Не найден автомобильный подъезд к точке назначения в радиусе 500 м"
+            }
+            nearest(data, endLat, endLon)
+        }
         require(start.index != end.index || endSnap != null) { "Начало и финиш находятся слишком близко" }
         val initialDistance = originSnap?.let { (it.edgeDistance * (1.0 - it.fraction)).roundToLong().coerceAtLeast(0L) } ?: 0L
 
@@ -352,11 +377,13 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
     /** Build two distinct detours while discouraging low-speed residential/service links. */
     fun calculateAlternatives(
         startLat: Double, startLon: Double, endLat: Double, endLon: Double,
-        endRoadName: String? = null, startBearing: Float? = null, startSpeedKmh: Float = 0f
+        endRoadName: String? = null, startBearing: Float? = null, startSpeedKmh: Float = 0f,
+        requireNearbyEndSnap: Boolean = false
     ): List<Route> {
         val primary = calculate(
             startLat, startLon, endLat, endLon, endRoadName = endRoadName,
-            startBearing = startBearing, startSpeedKmh = startSpeedKmh
+            startBearing = startBearing, startSpeedKmh = startSpeedKmh,
+            requireNearbyEndSnap = requireNearbyEndSnap
         )
         val edges = primary.edgeIndices
         if (edges.size < 4) return listOf(primary)
@@ -378,6 +405,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
                         preferMajorRoads = true,
                         startBearing = startBearing,
                         startSpeedKmh = startSpeedKmh,
+                        requireNearbyEndSnap = requireNearbyEndSnap,
                         maxVisitedNodes = 250_000
                     )
                     val candidateSet = candidate.edgeIndices.toSet()
@@ -569,13 +597,20 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         return names.getOrNull(nameIndex).orEmpty()
     }
 
-    private fun nearest(data: ByteBuffer, latitude: Double, longitude: Double): Candidate {
+    private fun nearest(
+        data: ByteBuffer,
+        latitude: Double,
+        longitude: Double,
+        maxDistanceMeters: Double = 25_000.0,
+        cellRadius: Int = 12
+    ): Candidate {
         require(latitude.isFinite() && longitude.isFinite() && latitude in -90.0..90.0 && longitude in -180.0..180.0) { "Неверные координаты" }
         val y = floor((latitude + 90.0) * 100.0).toInt().coerceIn(0, 18_000)
         val x = floor((longitude + 180.0) * 100.0).toInt().coerceIn(0, 36_000)
         var best = Candidate(-1, Double.MAX_VALUE)
-        // Search a 25 × 25 cell window (about 25 km north/south).
-        for (dy in -12..12) for (dx in -12..12) {
+        // Keep the legacy window for ADMIN; the standard app uses adjacent cells
+        // when snapping the vehicle start (60 m), never a 25 km destination fallback.
+        for (dy in -cellRadius..cellRadius) for (dx in -cellRadius..cellRadius) {
             val cy = y + dy
             val cx = x + dx
             if (cy !in 0..18_000 || cx !in 0..36_000) continue
@@ -600,7 +635,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
                 i++
             }
         }
-        check(best.index >= 0 && best.distance <= 25_000.0) { "Рядом с точкой не найдена дорога в графе" }
+        check(best.index >= 0 && best.distance <= maxDistanceMeters) { "Рядом с точкой не найдена дорога в графе" }
         return best
     }
 
