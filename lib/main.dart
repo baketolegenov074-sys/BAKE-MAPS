@@ -427,6 +427,9 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   double _birdCorrectionLongitude = 0;
   int _birdCorrectionStartedAtMs = 0;
   DateTime? _lastRerouteAt;
+  int _lastNavigationPersistAtMs = 0;
+  bool _navigationRestoreInProgress = false;
+  Future<void> _navigationPersistenceQueue = Future<void>.value();
 
   double _distanceToFeature(Map<String, dynamic> feature) {
     final coordinates = (feature['geometry'] as Map<String, dynamic>)['coordinates'] as List<dynamic>;
@@ -921,9 +924,13 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final normalized = ((nextBearing % 360.0) + 360.0) % 360.0;
 
     if (canRotate) {
-      final delta = ((normalized - _birdBearingTo + 540.0) % 360.0) - 180.0;
-      if (delta.abs() >= 5.0) {
-        _birdBearingTo = (_birdBearingTo + delta * 0.38 + 360.0) % 360.0;
+      if (_isNavigating && _lastRouteMatchDistanceMeters <= 40.0) {
+        _birdBearingTo = normalized;
+      } else {
+        final delta = ((normalized - _birdBearingTo + 540.0) % 360.0) - 180.0;
+        if (delta.abs() >= 5.0) {
+          _birdBearingTo = (_birdBearingTo + delta * 0.38 + 360.0) % 360.0;
+        }
       }
     }
 
@@ -1016,6 +1023,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final lonScale = 111320.0 * math.cos(point.latitude * math.pi / 180).abs().clamp(0.01, 1.0);
     var bestDistance = double.infinity;
     LatLng? bestPoint;
+    var bestSegment = start;
+    var bestBearing = _navigationBearing;
     for (var i = start; i <= end; i++) {
       final a = _routePoints[i], b = _routePoints[i + 1];
       final ax = (a.longitude - point.longitude) * lonScale, ay = (a.latitude - point.latitude) * latScale;
@@ -1026,10 +1035,19 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       final distance = math.sqrt(px * px + py * py);
       if (distance < bestDistance) {
         bestDistance = distance;
+        bestSegment = i;
+        bestBearing = _bearingBetween(a, b);
         bestPoint = LatLng(point.latitude + py / latScale, point.longitude + px / lonScale);
       }
     }
-    return bestDistance <= 40.0 ? (bestPoint ?? point) : (_lastMarkerPoint ?? point);
+    if (bestDistance <= 40.0 && bestPoint != null) {
+      _birdRouteSegmentIndex = bestSegment;
+      _navigationBearing = bestBearing;
+      _birdBearingTo = bestBearing;
+      _birdHeading = bestBearing;
+      return bestPoint;
+    }
+    return _lastMarkerPoint ?? point;
   }
 
   void _startBirdFrameLoop() {
@@ -1071,6 +1089,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       });
       _birdLastSourceUpdateMs = now;
       _lastMarkerPoint = point;
+      unawaited(_persistActiveNavigation());
       if (now - _lastRemainingRouteDrawMs >= 1000 &&
           !_remainingRouteDrawInProgress) {
         _lastRemainingRouteDrawMs = now;
@@ -1923,6 +1942,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
 
   Future<void> _showSelectedPoint(LatLng point, {String? address}) async {
     if (!mounted) return;
+    await _clearPersistedActiveNavigation();
     _routeRequestId++;
     _stopBirdFrameLoop();
     _stopBirdMotionFusion();
@@ -2374,6 +2394,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         _distanceToNextManeuver = 0;
         if (reroute) _isNavigating = true;
       });
+      if (_isNavigating) await _persistActiveNavigation(force: true);
     } catch (error) {
       if (mounted && requestId == _routeRequestId && _selectedPoint != null) {
         await _clearRouteLine();
@@ -2459,6 +2480,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       }
     }
     await _drawUserLocation();
+    await _persistActiveNavigation(force: true);
   }
 
   Future<void> _finishNavigation() async {
@@ -2469,6 +2491,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _navigationInstruction = '';
       _navigationStepIndex = 0;
     });
+    await _clearPersistedActiveNavigation();
     _stopBirdFrameLoop();
     _stopBirdMotionFusion();
     _birdGpsAnchor = _lastMarkerPoint;
@@ -2522,6 +2545,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _navigationRoadName = roadName;
       _distanceToNextManeuver = distance;
     });
+    unawaited(_persistActiveNavigation());
     if (nearestDistance > 65 && position.speed > 1.5) {
       final now = DateTime.now();
       final last = _lastRerouteAt;
@@ -2586,6 +2610,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   }
 
   Future<void> _closeSelectedPoint() async {
+    await _clearPersistedActiveNavigation();
     _routeRequestId++;
     _stopBirdFrameLoop();
     await _setBirdViewportPadding(false);
@@ -2695,6 +2720,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       } catch (error) {
         debugPrint('BAKE MAPS bird layer setup failed: $error');
       }
+      if (!_isNavigating) await _restorePersistedActiveNavigation();
       final position = _currentPosition;
       if (position != null && !_hasCenteredOnLocation && !_isNavigating && _routePoints.length < 2) {
         _hasCenteredOnLocation = true;
@@ -3114,9 +3140,187 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     } catch (_) {}
   }
 
+  Future<File> _activeNavigationStateFile() async {
+    final directory = await getApplicationSupportDirectory();
+    return File('\${directory.path}/bake_active_navigation.json');
+  }
+
+  List<double> _navigationCoordinate(LatLng point) =>
+      [point.longitude, point.latitude];
+
+  LatLng? _readNavigationCoordinate(dynamic value) {
+    if (value is! List || value.length < 2 ||
+        value[0] is! num || value[1] is! num) return null;
+    final longitude = (value[0] as num).toDouble();
+    final latitude = (value[1] as num).toDouble();
+    if (!longitude.isFinite || !latitude.isFinite ||
+        longitude < -180 || longitude > 180 ||
+        latitude < -90 || latitude > 90) return null;
+    return LatLng(latitude, longitude);
+  }
+
+  Future<void> _persistActiveNavigation({bool force = false}) async {
+    if (!_isNavigating || _routePoints.length < 2 ||
+        _selectedPoint == null || _navigationSteps.isEmpty) return;
+    final now = _birdNowMs();
+    if (!force && now - _lastNavigationPersistAtMs < 2000) return;
+    _lastNavigationPersistAtMs = now;
+    final snapshot = <String, dynamic>{
+      'version': 1,
+      'active': true,
+      'route': _routePoints.map(_navigationCoordinate).toList(),
+      'steps': _navigationSteps,
+      'destination': _navigationCoordinate(_selectedPoint!),
+      'destinationAddress': _selectedAddress,
+      'destinationRoadPoint': _destinationRoadPoint == null
+          ? null : _navigationCoordinate(_destinationRoadPoint!),
+      'distanceKm': _routeDistanceKm,
+      'durationMinutes': _routeDurationMinutes,
+      'selectedRouteIndex': _selectedRouteIndex,
+      'routeProgressIndex': _routeProgressIndex,
+      'birdRouteSegmentIndex': _birdRouteSegmentIndex,
+      'navigationStepIndex': _navigationStepIndex,
+      'navigationInstruction': _navigationInstruction,
+      'navigationRoadName': _navigationRoadName,
+      'distanceToNextManeuver': _distanceToNextManeuver,
+      'lastMarkerPoint': _lastMarkerPoint == null
+          ? null : _navigationCoordinate(_lastMarkerPoint!),
+      'cameraFollowPaused': _cameraFollowPaused,
+    };
+    final encoded = jsonEncode(snapshot);
+    final operation = _navigationPersistenceQueue.then((_) async {
+      try {
+        final file = await _activeNavigationStateFile();
+        final temporary = File('\${file.path}.tmp');
+        await temporary.writeAsString(encoded, flush: true);
+        await temporary.rename(file.path);
+      } catch (error) {
+        debugPrint('BAKE MAPS active navigation save failed: $error');
+      }
+    });
+    _navigationPersistenceQueue = operation;
+    await operation;
+  }
+
+  Future<void> _clearPersistedActiveNavigation() async {
+    _lastNavigationPersistAtMs = 0;
+    final operation = _navigationPersistenceQueue.then((_) async {
+      try {
+        final file = await _activeNavigationStateFile();
+        if (await file.exists()) await file.delete();
+        final temporary = File('\${file.path}.tmp');
+        if (await temporary.exists()) await temporary.delete();
+      } catch (error) {
+        debugPrint('BAKE MAPS active navigation cleanup failed: $error');
+      }
+    });
+    _navigationPersistenceQueue = operation;
+    await operation;
+  }
+
+  Future<bool> _restorePersistedActiveNavigation() async {
+    if (_isNavigating) return true;
+    if (_navigationRestoreInProgress) return false;
+    _navigationRestoreInProgress = true;
+    try {
+      final file = await _activeNavigationStateFile();
+      if (!await file.exists()) return false;
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is! Map || decoded['version'] != 1 || decoded['active'] != true) {
+        await _clearPersistedActiveNavigation();
+        return false;
+      }
+      final rawRoute = decoded['route'];
+      final rawSteps = decoded['steps'];
+      final route = rawRoute is List
+          ? rawRoute.map(_readNavigationCoordinate).toList()
+          : <LatLng?>[];
+      final steps = rawSteps is List
+          ? rawSteps.whereType<Map>().map((step) => Map<String, dynamic>.from(step)).toList()
+          : <Map<String, dynamic>>[];
+      final destination = _readNavigationCoordinate(decoded['destination']);
+      if (route.length < 2 || route.any((point) => point == null) ||
+          destination == null || steps.isEmpty ||
+          steps.any((step) {
+            final location = step['location'];
+            return location is! List || location.length < 2 ||
+                location[0] is! num || location[1] is! num;
+          })) {
+        await _clearPersistedActiveNavigation();
+        return false;
+      }
+      final points = route.cast<LatLng>();
+      final progress = ((decoded['routeProgressIndex'] as num?)?.toInt() ?? 0)
+          .clamp(0, points.length - 2).toInt();
+      final birdSegment = ((decoded['birdRouteSegmentIndex'] as num?)?.toInt() ?? progress)
+          .clamp(progress, points.length - 2).toInt();
+      final stepIndex = ((decoded['navigationStepIndex'] as num?)?.toInt() ?? 0)
+          .clamp(0, steps.length - 1).toInt();
+      final marker = _readNavigationCoordinate(decoded['lastMarkerPoint']) ??
+          points[birdSegment];
+      final roadPoint = _readNavigationCoordinate(decoded['destinationRoadPoint']);
+      if (!mounted) return false;
+      setState(() {
+        _routePoints = points;
+        _routeAlternatives = [];
+        _selectedRouteIndex = (decoded['selectedRouteIndex'] as num?)?.toInt() ?? 0;
+        _selectedPoint = destination;
+        _selectedAddress = (decoded['destinationAddress'] as String?) ?? '';
+        _destinationRoadPoint = roadPoint;
+        _navigationSteps = steps;
+        _routeProgressIndex = progress;
+        _birdRouteSegmentIndex = birdSegment;
+        _navigationStepIndex = stepIndex;
+        _routeDistanceKm = (decoded['distanceKm'] as num?)?.toDouble();
+        _routeDurationMinutes = (decoded['durationMinutes'] as num?)?.toDouble();
+        _navigationInstruction = (decoded['navigationInstruction'] as String?) ?? '';
+        _navigationRoadName = (decoded['navigationRoadName'] as String?) ?? '';
+        _distanceToNextManeuver =
+            (decoded['distanceToNextManeuver'] as num?)?.toDouble() ?? 0;
+        _lastMarkerPoint = marker;
+        _isNavigating = true;
+        _isBuildingRoute = false;
+        _isRerouting = false;
+        _cameraFollowPaused = decoded['cameraFollowPaused'] == true;
+      });
+      final routeBearing = _bearingBetween(points[birdSegment], points[birdSegment + 1]);
+      _navigationBearing = routeBearing;
+      _birdBearingTo = routeBearing;
+      _birdHeading = routeBearing;
+      _cameraBearing = routeBearing;
+      _birdGpsAnchor = marker;
+      _birdGpsAnchorElapsedMs = _birdNowMs();
+      _birdLastFixElapsedMs = 0;
+      _birdGpsFixIntervalMs = 1000;
+      _birdSpeedMetersPerSecond = 0;
+      _birdInertialPoint = null;
+      _birdInertialAtMs = 0;
+      _birdLastSourceUpdateMs = 0;
+      if (_mapLoaded && _mapController != null) {
+        await _ensureNavigationBirdLayer();
+        await _drawRouteLine();
+        await _setBirdViewportPadding(true);
+        await _restoreNavigationBirdLayer();
+      }
+      await _setNavigationScreenOn(true);
+      debugPrint('BAKE MAPS active navigation restored');
+      return true;
+    } catch (error) {
+      debugPrint('BAKE MAPS active navigation restore failed: $error');
+      await _clearPersistedActiveNavigation();
+      return false;
+    } finally {
+      _navigationRestoreInProgress = false;
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     unawaited(_setNavigationScreenOn(state == AppLifecycleState.resumed));
+    if (_isNavigating && (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused || state == AppLifecycleState.detached)) {
+      unawaited(_persistActiveNavigation(force: true));
+    }
     if (state == AppLifecycleState.resumed) {
       unawaited(_reloadSharedMapAfterResume());
       if (_isNavigating) unawaited(_resumeNavigationAfterAppSwitch());
@@ -3124,11 +3328,12 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
   }
 
   Future<void> _resumeNavigationAfterAppSwitch() async {
-    // Keep the active route and step index; refresh the GPS fix/stream rather
-    // than rebuilding or clearing navigation when returning from another app.
+    if (!_isNavigating) await _restorePersistedActiveNavigation();
     await _initializeLocation();
     if (!mounted || !_isNavigating) return;
+    await _drawRouteLine();
     await _restoreNavigationBirdLayer();
+    await _startBirdMotionFusion();
   }
 
   Future<void> _reloadSharedMapAfterResume() async {
@@ -3155,6 +3360,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     _cameraFollowHoldTimer?.cancel();
     _stopBirdFrameLoop();
     _stopBirdMotionFusion();
+    if (_isNavigating) unawaited(_persistActiveNavigation(force: true));
     WidgetsBinding.instance.removeObserver(this);
     _positionSubscription?.cancel();
     _addressSearchDebounce?.cancel();
@@ -3172,6 +3378,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       // Initialize the offline graph before the first GPS fix is processed.
       await _initializeRouter();
+      if (!mounted) return;
+      await _restorePersistedActiveNavigation();
       if (mounted) await _initializeLocation();
     });
   }
