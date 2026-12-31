@@ -1175,7 +1175,10 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
             if (previousRoadPoint == null || movingForRoadLock || candidateJump <= 12.0) {
               point = candidate;
               snappedToRoadGraph = true;
-              if (bearing != null && bearing.isFinite) _navigationBearing = bearing;
+              if ((previousRoadPoint == null || movingForRoadLock) &&
+                  bearing != null && bearing.isFinite) {
+                _navigationBearing = bearing;
+              }
             }
           }
         } catch (_) {}
@@ -2457,6 +2460,21 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     if (point != null && position != null) {
       await _updateNavigationMarker(position, forcedPoint: point);
     }
+    _cameraBearing = 0;
+    final controller = _mapController;
+    final northUpTarget = point ?? (position == null
+        ? null : LatLng(position.latitude, position.longitude));
+    if (controller != null && _mapLoaded && northUpTarget != null) {
+      _cameraFollowInProgress = true;
+      try {
+        await controller.moveCamera(CameraUpdate.newCameraPosition(CameraPosition(
+          target: northUpTarget, zoom: _currentZoom, bearing: 0, tilt: 0,
+        )));
+      } catch (_) {
+      } finally {
+        _cameraFollowInProgress = false;
+      }
+    }
     try { await _routerChannel.invokeMethod('setNavigationScreenOn', false); } catch (_) {}
   }
 
@@ -2545,7 +2563,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     _cameraFollowInProgress = true;
     try {
       await controller.animateCamera(CameraUpdate.newCameraPosition(CameraPosition(
-        target: target, zoom: _currentZoom, bearing: _cameraBearing, tilt: 0,
+        target: target, zoom: _currentZoom, bearing: 0, tilt: 0,
       )), duration: const Duration(milliseconds: 300));
     } finally { _cameraFollowInProgress = false; }
   }
