@@ -3600,7 +3600,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
             onPointerUp: (_) => _releaseCameraFollowPointer(),
             onPointerCancel: (_) => _releaseCameraFollowPointer(),
             child: MapLibreMap(
-            key: ValueKey(_styleString),
             styleString: _styleString,
             initialCameraPosition: const CameraPosition(
               target: LatLng(48.0196, 66.9237),
