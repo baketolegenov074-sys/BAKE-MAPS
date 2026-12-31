@@ -690,20 +690,20 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       try {
         await controller.clearCircles();
         final circles = <CircleOptions>[];
-      if (position != null) {
-        circles.add(CircleOptions(
-          geometry: LatLng(position.latitude, position.longitude),
-          circleRadius: accuracyPixels, circleColor: '#4285F4',
-          circleOpacity: 0.12, circleStrokeColor: '#4285F4',
-          circleStrokeOpacity: 0.28, circleStrokeWidth: 1,
-        ));
-      }
-      if (_selectedPoint != null && !_isPickingDestination) {
-        circles.add(CircleOptions(
-          geometry: _selectedPoint!, circleRadius: 11, circleColor: '#F2C94C',
-          circleOpacity: 1, circleStrokeColor: '#11151B', circleStrokeWidth: 3,
-        ));
-      }
+        if (position != null) {
+          circles.add(CircleOptions(
+            geometry: LatLng(position.latitude, position.longitude),
+            circleRadius: accuracyPixels, circleColor: '#4285F4',
+            circleOpacity: 0.12, circleStrokeColor: '#4285F4',
+            circleStrokeOpacity: 0.28, circleStrokeWidth: 1,
+          ));
+        }
+        if (_selectedPoint != null && !_isPickingDestination) {
+          circles.add(CircleOptions(
+            geometry: _selectedPoint!, circleRadius: 11, circleColor: '#F2C94C',
+            circleOpacity: 1, circleStrokeColor: '#11151B', circleStrokeWidth: 3,
+          ));
+        }
         if (circles.isNotEmpty) await controller.addCircles(circles);
       } catch (_) {}
     }
