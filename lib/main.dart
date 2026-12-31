@@ -2538,10 +2538,6 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
     final speed = position.speed.isFinite ? position.speed : 0.0;
     // GPS jitter at a standstill must not keep moving the map camera:
     // MapLibre then repeatedly recalculates street and house-number labels.
-    if (!movedMeters.isFinite || movedMeters < 5.0 || speed < 0.8 ||
-        now - _lastIdleCameraUpdateMs < 1200) return;
-    _lastIdleCameraTarget = target;
-    _lastIdleCameraUpdateMs = now;
     final targetBearing = _navigationBearing;
     final bearingDelta = ((targetBearing - _cameraBearing + 540.0) % 360.0) - 180.0;
     final shouldMove = movedMeters.isFinite && movedMeters >= 5.0 && speed >= 0.8;
