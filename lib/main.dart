@@ -2409,6 +2409,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
           _isNavigating = false;
         });
         _stopBirdMotionFusion();
+        await _clearPersistedActiveNavigation();
       }
       if (mounted && requestId == _routeRequestId && !reroute) {
         if (error is PlatformException && error.code == 'GRAPH_NOT_READY') {
