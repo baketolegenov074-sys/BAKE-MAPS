@@ -3603,7 +3603,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
             key: ValueKey(_styleString),
             styleString: _styleString,
             initialCameraPosition: const CameraPosition(
-              target: LatLng(48.0196, 66.9237),
+              target: LatLng(42.3417, 69.5901),
               zoom: 15.0,
             ),
             minMaxZoomPreference: const MinMaxZoomPreference(2, 19),
