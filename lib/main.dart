@@ -2205,7 +2205,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         'bake-active-route-casing',
         const LineLayerProperties(
           lineColor: '#075B35',
-          lineWidth: 16,
+          lineWidth: 19.2,
+          lineOffset: 1.6,
           lineOpacity: 0.98,
           lineCap: 'round',
           lineJoin: 'round',
@@ -2220,7 +2221,8 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
         'bake-active-route-core',
         const LineLayerProperties(
           lineColor: '#28C76F',
-          lineWidth: 11,
+          lineWidth: 13.2,
+          lineOffset: 1.1,
           lineOpacity: 1,
           lineCap: 'round',
           lineJoin: 'round',
