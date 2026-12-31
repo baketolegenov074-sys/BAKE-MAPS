@@ -3211,11 +3211,14 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
                 : _isNightAtCoordinates(
                     position.latitude, position.longitude, DateTime.now(),
                   );
+    final styleChanged = night != _isNight;
     setState(() {
       _themeMode = mode;
-      _isNight = night;
-      _styleString = night ? _buildNightStyle(_dayStyleString!) : _dayStyleString!;
-      _mapLoaded = false;
+      if (styleChanged) {
+        _isNight = night;
+        _styleString = night ? _buildNightStyle(_dayStyleString!) : _dayStyleString!;
+        _mapLoaded = false;
+      }
     });
     if (mode == 'auto') {
       _scheduleAutomaticTheme(null, true);
