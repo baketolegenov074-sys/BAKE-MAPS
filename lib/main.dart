@@ -2947,7 +2947,7 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       _hasLocalMap = true;
       _mapLoaded = false;
     });
-    _refreshAutomaticTheme();
+    _setThemeMode(_themeMode);
   }
 
   Future<void> _initializeOfflineGeocoderStatus() async {
@@ -3132,9 +3132,15 @@ class _KazakhstanMapScreenState extends State<KazakhstanMapScreen> with WidgetsB
       return;
     }
     final position = _currentPosition;
-    final night = mode == 'night' ||
-        (mode == 'auto' && position != null &&
-            _isNightAtCoordinates(position.latitude, position.longitude, DateTime.now()));
+    final night = mode == 'night'
+        ? true
+        : mode == 'day'
+            ? false
+            : position == null
+                ? _isNight
+                : _isNightAtCoordinates(
+                    position.latitude, position.longitude, DateTime.now(),
+                  );
     setState(() {
       _themeMode = mode;
       _isNight = night;
